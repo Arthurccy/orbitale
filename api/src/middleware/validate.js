@@ -3,7 +3,9 @@
 
 import { Problem } from '../errors.js';
 
-const toErrors = (issues) => issues.map((i) => ({ field: i.path.join('.') || '(corps)', message: i.message }));
+// Un champ inconnu est signalé par son nom (i.keys) plutôt que par « (corps) ».
+const fieldOf = (i) => [...i.path, ...(i.code === 'unrecognized_keys' ? [i.keys.join(', ')] : [])].join('.') || '(corps)';
+const toErrors = (issues) => issues.map((i) => ({ field: fieldOf(i), message: i.message }));
 
 export const validateBody = (schema) => (req, res, next) => {
   const result = schema.safeParse(req.body ?? {});

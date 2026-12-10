@@ -19,7 +19,13 @@ export class Problem extends Error {
   }
 }
 
+// Fabriques d'erreurs métier : les services lèvent une erreur nommée sans manipuler de code HTTP.
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
+
+export const conflict = (slug, title, detail) => new Problem(409, slug, title, detail);
+
+export const unprocessable = (field, message) =>
+  new Problem(422, 'validation', 'Requête invalide', message, { errors: [{ field, message }] });
 
 export function sendProblem(res, req, problem) {
   for (const [k, v] of Object.entries(problem.headers ?? {})) res.set(k, v);
