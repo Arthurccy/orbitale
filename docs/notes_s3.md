@@ -8,6 +8,57 @@
 
 ---
 
+## Résultat
+
+`node verif/verif_s03.mjs` : **17 réussi(s), 0 échec(s)**.
+
+---
+
+## Étape 4 — Supprimer un événement qui a des ventes : `409 Conflict`
+
+**Comportement retenu :**
+
+| Situation | Réponse |
+| :--- | :--- |
+| L'événement n'existe pas | `404 Not Found` |
+| Aucun billet vendu, aucune commande | `204 No Content`, sans corps |
+| Des billets ont été vendus (ou des commandes existent, même annulées) | `409 Conflict`, problème `event-has-sales` |
+
+**Pourquoi `409` :**
+
+- La requête est correcte et la ressource existe : ce n'est ni un `400`/`422` (rien n'est mal formé ni invalide dans la requête) ni un `404`. C'est **l'état courant de la ressource** qui interdit l'opération, ce qui est exactement la définition de `409 Conflict` (RFC 9110, § 15.5.10). Le client peut résoudre le conflit en changeant l'état de la ressource, puis rejouer s'il le souhaite.
+- Le problème renvoyé indique la marche à suivre : annuler l'événement avec `PATCH /v1/events/{id}` et `{"status": "cancelled"}`. Les commandes, les billets et leur historique restent consultables par les acheteurs et par la comptabilité.
+- C'est cohérent avec le contrat S2 (réponse `409` déjà déclarée sur `DELETE`) et avec `ressources.md`.
+
+**Alternatives écartées :**
+
+- **Annulation automatique des commandes en cascade :** un `DELETE` qui rembourse et invalide silencieusement des centaines de billets est un effet de bord bien trop lourd pour une méthode qu'un client peut appeler par erreur. L'annulation est une décision métier qui mérite une action explicite (`PATCH status = cancelled`).
+- **Suppression logique** (`deleted_at`, `200` ou `204` mais la ligne reste) : elle masque l'événement tout en gardant ses ventes, mais le client croit avoir supprimé une ressource qui continue d'exister pour les billets. Le statut `cancelled` exprime déjà cette situation, de façon visible et sans ambiguïté.
+- **`403 Forbidden` :** il signale un problème de droits, pas d'état. Un administrateur aurait les droits, et l'opération resterait pourtant impossible.
+
+**Mise en œuvre :** la règle est dans le service, pas dans la route. Elle est vérifiée par la base dans l'instruction elle-même, avant que la contrainte de clé étrangère ne puisse lever une erreur (qui donnerait un `500`) :
+
+```sql
+DELETE FROM events
+ WHERE id = ? AND sold = 0
+   AND NOT EXISTS (SELECT 1 FROM orders WHERE event_id = ?)
+-- 0 ligne supprimée alors que l'événement existe => 409
+```
+
+La même idée protège le `PATCH` : une capacité inférieure au nombre de billets vendus est refusée en `409` (`capacity-below-sold`), et la condition `sold <= capacity` est revérifiée dans l'`UPDATE`.
+
+---
+
+## Autres choix de la séance
+
+- **Trois couches :** les routes ne font que valider, appeler le service et choisir le statut. Les services lèvent des erreurs métier nommées (`notFound`, `conflict`, `unprocessable`, définies dans `errors.js`), sans jamais manipuler `res` ni écrire un code HTTP. Le gestionnaire central les traduit en `application/problem+json`.
+- **400, 415 ou 422 :** JSON illisible → `400` ; corps non annoncé en `application/json` → `415` (ajouté au contrat) ; corps lisible mais contraire au contrat (champ manquant, type faux, borne dépassée, champ inconnu) → `422` avec la liste `errors`, où chaque champ fautif est nommé.
+- **Liste blanche du `PATCH` :** une table `COLONNES` (champ du contrat → colonne) est la seule source des noms de colonnes de l'`UPDATE`. `{"sold": 0}` est refusé en `422` par le schéma strict, et ne pourrait de toute façon jamais atteindre le SQL.
+- **Alignement du contrat :** la réponse d'une commande expose `quantity` et `total` (au lieu de `totalAmount`), comme l'attend le script. Les schémas Zod suivent le contrat : `price` est un entier strictement positif, `description` accepte `null`. La table `tickets` stocke désormais `price_cents` et `created_at` pour exposer le schéma `Ticket`.
+- **Bonus annulation :** `PATCH /v1/orders/{id}` avec `{"status": "cancelled"}`. Dans une transaction, la commande et ses billets passent à `cancelled` et les places sont rendues. Réponse `409` si la commande est déjà annulée, si l'événement a commencé ou si un billet a été utilisé.
+
+---
+
 ## Bonus — Dix commandes simultanées pour trois places
 
 Script : [`api/scripts/concurrence.mjs`](../api/scripts/concurrence.mjs) (`npm run concurrence`, API démarrée).  

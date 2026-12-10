@@ -94,7 +94,7 @@ export function eventsService(db) {
     },
 
     async update(id, patch) {
-      const current = await service.get(id); // 404 si l'événement n'existe pas
+      const current = await service.get(id); // lève notFound si l'événement n'existe pas
 
       // Règle métier : la capacité ne descend jamais sous le nombre de billets vendus.
       if (patch.capacity !== undefined && patch.capacity < current.sold) throw capacityTooLow(current.sold);
@@ -124,7 +124,7 @@ export function eventsService(db) {
     },
 
     async remove(id) {
-      await service.get(id); // 404 si l'événement n'existe pas
+      await service.get(id); // lève notFound si l'événement n'existe pas
 
       // Règle métier : un événement qui a fait l'objet de ventes ne se supprime pas (il s'annule).
       // La condition est vérifiée par la base dans l'instruction DELETE elle-même.

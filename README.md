@@ -16,10 +16,19 @@ orbitale/
 ├── .spectral.yaml          # Règles de gouvernance d'API & règle maison "orbitale-pas-de-verbe"
 ├── openapi.yaml            # Contrat d'API standardisé OpenAPI 3.1.0 (source de vérité)
 ├── README.md               # Documentation générale du projet
+├── api/                    # Livrable S3 : API Node.js (Express + SQLite) en trois couches
+│   ├── src/routes/         #   HTTP : validation, appel du service, statut et représentation
+│   ├── src/services/       #   Règles métier (aucun code HTTP)
+│   ├── src/db/             #   Accès aux données : SQL paramétré, transactions, schema.sql
+│   ├── src/schemas.js      #   Schémas Zod, reflet du contrat OpenAPI
+│   ├── src/errors.js       #   Problem (RFC 9457) et gestionnaire d'erreurs central
+│   └── scripts/            #   Bonus : test de concurrence (10 commandes pour 3 places)
+├── verif/                  # Scripts de vérification fournis (verif_s03.mjs)
 └── docs/
     ├── notes_s1.md         # Livrable S1 : Réponses détaillées au TP guidé (HTTP, Cache, Erreurs, Richardson)
     ├── ressources.md       # Livrable S1 : Modèle de ressources, relations (Mermaid), endpoints & choix de design
-    └── mock.png            # Livrable S2 : Capture d'écran des tests d'exécution contre le mock Prism
+    ├── mock.png            # Livrable S2 : Capture d'écran des tests d'exécution contre le mock Prism
+    └── notes_s3.md         # Livrable S3 : Choix du 409 pour la suppression, autres choix, bonus
 ```
 
 ---
@@ -54,9 +63,32 @@ orbitale/
 - [🖼️ `docs/mock.png`](docs/mock.png) :
   - Capture attestant de la simulation du serveur mock Prism sur les cas `200 OK`, `201 Created` (avec `Location`), `422 Unprocessable Entity` (rejet strict) et `404 Not Found`.
 
+### Séance 3 — CRUD en couches et validation
+- [🧱 `api/`](api/) : la vraie API, **17/17** au script `verif/verif_s03.mjs`.
+  - **Trois couches** : routes (HTTP), services (règles métier), accès aux données (SQL). Aucune règle métier dans les routes, aucun code HTTP dans les services.
+  - **Validation déclarative** (Zod, `.strict()`) à l'entrée : `400` JSON illisible, `415` mauvais `Content-Type`, `422` corps contraire au contrat, avec la liste des champs fautifs.
+  - **CRUD des événements** : `201` + `Location`, `PATCH` construit depuis une liste blanche de colonnes, `409` si la capacité passe sous les ventes, `DELETE` en `204`/`404`/`409`.
+  - **Commandes et billets** : création dans une transaction, réservation atomique en une seule instruction SQL (`409` si complet, `422` si l'événement est inconnu ou non publié), un billet `ORB-` par place.
+  - **Bonus** : annulation `PATCH /v1/orders/{orderId}` qui libère les places, et test de concurrence (10 commandes simultanées pour 3 places → 3 × `201`, 7 × `409`).
+- [📝 `docs/notes_s3.md`](docs/notes_s3.md) : choix du `409` pour la suppression d'un événement vendu, alternatives écartées, résultat du test de concurrence.
+
 ---
 
 ## 🚀 Guide d'Exécution & Vérification
+
+### 0. Démarrer l'API (S3)
+Node.js 22.5 ou plus est requis (SQLite intégré via `node:sqlite`).
+```bash
+cd api
+npm install
+npm run dev            # API sur http://localhost:3000, base SQLite ./orbitale.db
+```
+Dans un second terminal, depuis la racine du dépôt :
+```bash
+node verif/verif_s03.mjs          # attendu : 17 réussi(s), 0 échec(s)
+cd api && npm run concurrence     # bonus : 10 commandes simultanées pour 3 places
+```
+Après une modification de `api/src/db/schema.sql`, supprimer `api/orbitale.db` pour repartir d'une base neuve.
 
 ### 1. Valider le contrat avec le linter Spectral
 ```bash

@@ -45,7 +45,7 @@ export function ordersService(db) {
     async create({ eventId, quantity, buyerEmail }) {
       return db.tx(async (tx) => {
         // 1. L'événement ciblé par le corps doit exister et être publié.
-        //    L'URI /v1/orders existe : un eventId inconnu est une donnée invalide (422), pas un 404.
+        //    L'URI /v1/orders existe : un eventId inconnu est une donnée invalide (unprocessable), pas une ressource introuvable.
         const ev = await tx.get('SELECT * FROM events WHERE id = ?', [eventId]);
         if (!ev) throw unprocessable('eventId', 'Aucun événement ne correspond à cet identifiant');
         if (ev.status !== 'published') throw unprocessable('eventId', 'Cet événement n\'est pas ouvert à la vente');
@@ -123,7 +123,7 @@ export function ordersService(db) {
     },
 
     async listTickets(orderId) {
-      const { tickets } = await service.get(orderId); // 404 si la commande n'existe pas
+      const { tickets } = await service.get(orderId); // lève notFound si la commande n'existe pas
       return tickets;
     },
 

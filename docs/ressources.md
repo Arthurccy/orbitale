@@ -14,13 +14,13 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Événement** (`/v1/events`) | Représente un spectacle, concert ou manifestation culturelle ouvert à la billetterie. | `id`, `title`, `description`, `venue`, `startsAt`, `endsAt`, `capacity`, `remaining` *(calculé)*, `price` (centimes), `currency`, `status` (`draft`, `published`, `cancelled`) | Administrateur / Organisateur | Grand public (web/mobile), Organisateur |
 | **Utilisateur** (`/v1/users`) | Représente un compte client acheteur ou un opérateur de borne habilité. | `id`, `email`, `fullName`, `role` (`customer`, `operator`, `admin`), `createdAt` | Client lors de l'inscription / Admin | Client (son profil), Admin |
-| **Commande** (`/v1/orders`) | Regroupe un panier d'achat de billets validé par un utilisateur avec son montant global et son état de paiement. | `id`, `eventId`, `buyerEmail`, `quantity` *(à la création)*, `totalAmount` *(centimes, calculé)*, `currency`, `status` (`pending`, `paid`, `cancelled`), `tickets`, `createdAt` | Client acheteur | Client acheteur, Comptabilité / Admin |
+| **Commande** (`/v1/orders`) | Regroupe un panier d'achat de billets validé par un utilisateur avec son montant global et son état de paiement. | `id`, `eventId`, `buyerEmail`, `quantity` *(à la création)*, `total` *(centimes, calculé)*, `currency`, `status` (`pending`, `paid`, `cancelled`), `tickets`, `createdAt` | Client acheteur | Client acheteur, Comptabilité / Admin |
 | **Billet** (`/v1/tickets`) | Titre d'accès nominatif unique conférant le droit d'entrée à un événement spécifique. | `id`, `orderId`, `eventId`, `code` (`ORB-` + 12 hex majuscules, imprimé dans le QR code), `holderName`, `seatNumber`, `price`, `status` (`valid`, `used`, `cancelled`), `usedAt` | Système (généré lors de la validation d'une commande payée) | Client acheteur, Application mobile, Borne de contrôle |
 | **Scan** (`/v1/scans`) | Événement d'horodatage et de validation d'un billet lors d'un passage physique à une porte d'accès. | `id`, `ticketId`, `scannerId` *(identifiant de la borne)*, `gate`, `scannedAt`, `result` (`granted`, `denied`), `rejectionReason` (`already_used`, `invalid_ticket`, `cancelled`) | Borne d'accès à l'entrée de la salle | Organisateur (jauge en direct), Superviseur de sécurité |
 
 > [!NOTE]
 > **Représentation vs Schéma de base de données :**  
-> Conformément aux principes REST, le champ `remaining` (places restantes) n'est pas une colonne de base : il est dynamiquement calculé (`capacity` - nombre de billets vendus). De même, `totalAmount` est calculé par le serveur (`quantity` × `price`). Les données sensibles (mots de passe, secrets de signature des QR codes) ne figurent jamais dans les représentations exposées : seul le `code` public du billet est renvoyé.
+> Conformément aux principes REST, le champ `remaining` (places restantes) n'est pas une colonne de base : il est dynamiquement calculé (`capacity` - nombre de billets vendus). De même, `total` est calculé par le serveur (`quantity` × `price`). Les données sensibles (mots de passe, secrets de signature des QR codes) ne figurent jamais dans les représentations exposées : seul le `code` public du billet est renvoyé.
 
 ---
 
@@ -67,7 +67,8 @@ erDiagram
     uuid id PK
     uuid eventId FK
     string buyerEmail
-    int totalAmount
+    int quantity
+    int total
     string currency
     string status
     datetime createdAt
