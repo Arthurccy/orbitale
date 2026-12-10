@@ -19,6 +19,7 @@ orbitale/
 ├── api/                    # Livrable S3 : API Node.js (Express + SQLite) en trois couches
 │   ├── src/routes/         #   HTTP : validation, appel du service, statut et représentation
 │   ├── src/services/       #   Règles métier (aucun code HTTP)
+│   ├── src/domain/         #   Erreurs métier nommées (sans statut HTTP)
 │   ├── src/db/             #   Accès aux données : SQL paramétré, transactions, schema.sql
 │   ├── src/schemas.js      #   Schémas Zod, reflet du contrat OpenAPI
 │   ├── src/errors.js       #   Problem (RFC 9457) et gestionnaire d'erreurs central
@@ -65,7 +66,7 @@ orbitale/
 
 ### Séance 3 — CRUD en couches et validation
 - [🧱 `api/`](api/) : la vraie API, **17/17** au script `verif/verif_s03.mjs`.
-  - **Trois couches** : routes (HTTP), services (règles métier), accès aux données (SQL). Aucune règle métier dans les routes, aucun code HTTP dans les services.
+  - **Trois couches** : routes (HTTP), services (règles métier), accès aux données (SQL). Aucune règle métier dans les routes, aucun code HTTP dans les services : ils lèvent des erreurs métier (`src/domain/errors.js`) que le gestionnaire central (`src/errors.js`) traduit en statut HTTP.
   - **Validation déclarative** (Zod, `.strict()`) à l'entrée : `400` JSON illisible, `415` mauvais `Content-Type`, `422` corps contraire au contrat, avec la liste des champs fautifs.
   - **CRUD des événements** : `201` + `Location`, `PATCH` construit depuis une liste blanche de colonnes, `409` si la capacité passe sous les ventes, `DELETE` en `204`/`404`/`409`.
   - **Commandes et billets** : création dans une transaction, réservation atomique en une seule instruction SQL (`409` si complet, `422` si l'événement est inconnu ou non publié), un billet `ORB-` par place.
@@ -88,7 +89,7 @@ Dans un second terminal, depuis la racine du dépôt :
 node verif/verif_s03.mjs          # attendu : 17 réussi(s), 0 échec(s)
 cd api && npm run concurrence     # bonus : 10 commandes simultanées pour 3 places
 ```
-Après une modification de `api/src/db/schema.sql`, supprimer `api/orbitale.db` pour repartir d'une base neuve.
+Après une modification de `api/src/db/schema.sql`, supprimer `api/orbitale.db` (et `orbitale.db-wal`, `orbitale.db-shm` s'ils existent) pour repartir d'une base neuve.
 
 ### 1. Valider le contrat avec le linter Spectral
 ```bash
