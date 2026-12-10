@@ -143,6 +143,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -217,6 +219,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -267,7 +271,8 @@ paths:
                 id: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
                 eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
                 buyerEmail: alice@example.com
-                totalAmount: 7800
+                quantity: 2
+                total: 7800
                 currency: EUR
                 status: paid
                 tickets:
@@ -296,6 +301,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -318,7 +325,8 @@ paths:
                 id: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
                 eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
                 buyerEmail: alice@example.com
-                totalAmount: 7800
+                quantity: 2
+                total: 7800
                 currency: EUR
                 status: paid
                 tickets:
@@ -363,7 +371,8 @@ paths:
                 id: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
                 eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
                 buyerEmail: alice@example.com
-                totalAmount: 7800
+                quantity: 2
+                total: 7800
                 currency: EUR
                 status: cancelled
                 tickets:
@@ -384,6 +393,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -536,6 +547,8 @@ paths:
                 rejectionReason: null
         '400':
           $ref: '#/components/responses/BadRequest'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -622,6 +635,19 @@ components:
             status: 409
             detail: L'événement est complet (places restantes insuffisantes pour la quantité demandée).
             instance: /v1/orders
+
+    UnsupportedMediaType:
+      description: Le corps n'est pas annoncé en application/json (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.orbitale.test/problems/unsupported-media-type
+            title: Type de contenu non supporté
+            status: 415
+            detail: Envoie le corps en application/json
+            instance: /v1/events
 
     Validation:
       description: Le corps ou les paramètres ne respectent pas le contrat de validation (RFC 9457)
@@ -909,7 +935,7 @@ components:
     Order:
       type: object
       description: Représentation complète d'une commande et de ses billets
-      required: [id, eventId, buyerEmail, totalAmount, currency, status, tickets, createdAt]
+      required: [id, eventId, buyerEmail, quantity, total, currency, status, tickets, createdAt]
       properties:
         id:
           type: string
@@ -925,11 +951,18 @@ components:
           type: string
           format: email
           example: alice@example.com
-        totalAmount:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 10
+          readOnly: true
+          description: Nombre de billets commandés
+          example: 2
+        total:
           type: integer
           minimum: 0
           readOnly: true
-          description: Montant total payé en centimes (calculé par le serveur)
+          description: Montant total payé en centimes, calculé par le serveur (prix unitaire × quantité)
           example: 7800
         currency:
           type: string
