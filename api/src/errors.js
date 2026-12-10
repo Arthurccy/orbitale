@@ -19,7 +19,6 @@ export class Problem extends Error {
   }
 }
 
-// Fabriques d'erreurs métier : les services lèvent une erreur nommée sans manipuler de code HTTP.
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
 
 export const conflict = (slug, title, detail) => new Problem(409, slug, title, detail);

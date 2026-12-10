@@ -17,7 +17,6 @@ export function ordersRouter(orders) {
     res.json(toOrder(order, tickets));
   });
 
-  // Annulation sans verbe dans l'URI : le client transmet la transition d'état {"status": "cancelled"}
   r.patch('/orders/:id', validateBody(OrderPatch), async (req, res) => {
     const { order, tickets } = await orders.cancel(req.params.id);
     res.json(toOrder(order, tickets));
