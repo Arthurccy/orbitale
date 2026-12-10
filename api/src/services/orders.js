@@ -1,6 +1,6 @@
 // Couche service des commandes et billets : règles métier, sans rien savoir d'Express ni de HTTP.
 import { randomUUID, randomBytes } from 'node:crypto';
-import { notFound, conflict, unprocessable } from '../errors.js';
+import { notFound, unknownEvent, eventNotOnSale, soldOut, orderNotCancellable } from '../domain/errors.js';
 
 // Code de billet lisible par une borne : ORB- suivi de 12 caractères hexadécimaux
 export const ticketCode = () => 'ORB-' + randomBytes(6).toString('hex').toUpperCase();
@@ -44,11 +44,12 @@ export function ordersService(db) {
     // Création d'une commande et de ses billets, en tout ou rien.
     async create({ eventId, quantity, buyerEmail }) {
       return db.tx(async (tx) => {
-        // 1. L'événement ciblé par le corps doit exister et être publié.
-        //    L'URI /v1/orders existe : un eventId inconnu est une donnée invalide (unprocessable), pas une ressource introuvable.
+        // 1. L'événement ciblé par le corps doit exister, être publié et ne pas avoir commencé.
+        //    L'URI /v1/orders existe : un eventId inconnu est une donnée invalide, pas une ressource introuvable.
         const ev = await tx.get('SELECT * FROM events WHERE id = ?', [eventId]);
-        if (!ev) throw unprocessable('eventId', 'Aucun événement ne correspond à cet identifiant');
-        if (ev.status !== 'published') throw unprocessable('eventId', 'Cet événement n\'est pas ouvert à la vente');
+        if (!ev) throw unknownEvent();
+        if (ev.status !== 'published') throw eventNotOnSale('Cet événement n\'est pas ouvert à la vente');
+        if (new Date(ev.starts_at) <= new Date()) throw eventNotOnSale('Cet événement a déjà commencé');
 
         // 2. Réservation : la base vérifie ET écrit en une seule instruction.
         //    Deux commandes simultanées ne peuvent pas obtenir la dernière place.
@@ -59,7 +60,7 @@ export function ordersService(db) {
         ]);
         if (reserved.changes === 0) {
           const left = await tx.get('SELECT capacity - sold AS remaining FROM events WHERE id = ?', [eventId]);
-          throw conflict('sold-out', 'Places insuffisantes', `Il reste ${left.remaining} place(s) pour ${quantity} demandée(s)`);
+          throw soldOut(left.remaining, quantity);
         }
 
         // 3. La commande (total calculé par le serveur, en centimes), puis un billet par place.
@@ -95,22 +96,22 @@ export function ordersService(db) {
         const order = await tx.get('SELECT * FROM orders WHERE id = ?', [id]);
         if (!order) throw notFound('Commande');
         if (order.status === 'cancelled') {
-          throw conflict('order-not-cancellable', 'Commande non annulable', 'Cette commande est déjà annulée');
+          throw orderNotCancellable('Cette commande est déjà annulée');
         }
         const ev = await tx.get('SELECT starts_at FROM events WHERE id = ?', [order.event_id]);
         if (new Date(ev.starts_at) <= new Date()) {
-          throw conflict('order-not-cancellable', 'Commande non annulable', 'L\'événement a déjà commencé');
+          throw orderNotCancellable('L\'événement a déjà commencé');
         }
         const used = await tx.get("SELECT COUNT(*) AS n FROM tickets WHERE order_id = ? AND status = 'used'", [id]);
         if (used.n > 0) {
-          throw conflict('order-not-cancellable', 'Commande non annulable', 'Au moins un billet a déjà été utilisé');
+          throw orderNotCancellable('Au moins un billet a déjà été utilisé');
         }
 
         // La condition sur le statut est revérifiée dans l'instruction : deux annulations
         // simultanées ne rendent pas deux fois les places.
         const r = await tx.run("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status <> 'cancelled'", [id]);
         if (r.changes === 0) {
-          throw conflict('order-not-cancellable', 'Commande non annulable', 'Cette commande est déjà annulée');
+          throw orderNotCancellable('Cette commande est déjà annulée');
         }
         await tx.run("UPDATE tickets SET status = 'cancelled' WHERE order_id = ?", [id]);
         await tx.run('UPDATE events SET sold = sold - ? WHERE id = ?', [order.quantity, order.event_id]);

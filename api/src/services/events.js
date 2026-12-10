@@ -1,9 +1,10 @@
 // Couche service : les règles métier des événements, sans rien savoir d'Express ni de HTTP.
 import { randomUUID } from 'node:crypto';
-import { notFound, conflict } from '../errors.js';
+import { notFound, capacityBelowSold, eventHasOrders, invalidStatusTransition, startsInPast } from '../domain/errors.js';
 
 const now = () => new Date().toISOString();
 const toUtc = (iso) => new Date(iso).toISOString();
+const isPast = (iso) => new Date(iso) <= new Date();
 
 // Représentation exposée par l'API (contrat) ≠ ligne en base (snake_case, colonnes internes)
 export function toEvent(ev) {
@@ -39,11 +40,32 @@ const COLONNES = {
 // Normalisations appliquées avant écriture
 const NORMALISE = { startsAt: toUtc };
 
-const capacityTooLow = (sold) =>
-  conflict('capacity-below-sold', 'Capacité insuffisante', `La capacité ne peut pas être inférieure aux ${sold} billet(s) déjà vendu(s)`);
+// Cycle de vie d'un événement : transitions de statut autorisées.
+// « cancelled » est définitif : un événement annulé ne se remet pas en vente.
+const TRANSITIONS = {
+  draft: ['published', 'cancelled'],
+  published: ['draft', 'cancelled'],
+  cancelled: [],
+};
+
+function checkTransition(current, to) {
+  if (to === current.status) return;
+  if (!TRANSITIONS[current.status].includes(to)) {
+    throw invalidStatusTransition(current.status, to, current.status === 'cancelled' ? 'un événement annulé est définitif' : '');
+  }
+  if (current.status === 'published' && to === 'draft' && current.sold > 0) {
+    throw invalidStatusTransition(current.status, to, 'des billets ont déjà été vendus');
+  }
+}
+
+const findEvent = async (db, id) => {
+  const ev = await db.get('SELECT * FROM events WHERE id = ?', [id]);
+  if (!ev) throw notFound('Événement');
+  return ev;
+};
 
 export function eventsService(db) {
-  const service = {
+  return {
     async list({ status, venue, page = 1, per_page: perPage = 20 } = {}) {
       // Filtres optionnels : fragments SQL fixes, valeurs toujours passées en paramètres.
       const where = [];
@@ -65,12 +87,11 @@ export function eventsService(db) {
     },
 
     async get(id) {
-      const ev = await db.get('SELECT * FROM events WHERE id = ?', [id]);
-      if (!ev) throw notFound('Événement');
-      return ev;
+      return findEvent(db, id);
     },
 
     async create(input) {
+      if (isPast(input.startsAt)) throw startsInPast();
       const id = randomUUID();
       const ts = now();
       await db.run(
@@ -90,43 +111,54 @@ export function eventsService(db) {
           ts,
         ],
       );
-      return service.get(id);
+      return findEvent(db, id);
     },
 
+    // Modification partielle, dans une transaction : l'annulation d'un événement annule aussi
+    // ses commandes et ses billets, en tout ou rien.
     async update(id, patch) {
-      const current = await service.get(id); // lève notFound si l'événement n'existe pas
+      return db.tx(async (tx) => {
+        const current = await findEvent(tx, id);
 
-      // Règle métier : la capacité ne descend jamais sous le nombre de billets vendus.
-      if (patch.capacity !== undefined && patch.capacity < current.sold) throw capacityTooLow(current.sold);
+        if (patch.status !== undefined) checkTransition(current, patch.status);
+        if (patch.startsAt !== undefined && isPast(patch.startsAt)) throw startsInPast();
 
-      const sets = [];
-      const params = [];
-      for (const [champ, colonne] of Object.entries(COLONNES)) {
-        if (patch[champ] === undefined) continue;
-        sets.push(`${colonne} = ?`);
-        params.push(NORMALISE[champ] ? NORMALISE[champ](patch[champ]) : patch[champ]);
-      }
-      sets.push('updated_at = ?', 'version = version + 1');
-      params.push(now());
+        // Règle métier : la capacité ne descend jamais sous le nombre de billets vendus.
+        if (patch.capacity !== undefined && patch.capacity < current.sold) throw capacityBelowSold(current.sold);
 
-      // La condition « sold <= capacity » est revérifiée par la base, dans la même instruction :
-      // une vente concurrente arrivée entre la lecture et l'écriture ne peut pas être violée.
-      const r = await db.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ? AND sold <= ?`, [
-        ...params,
-        id,
-        patch.capacity ?? current.capacity,
-      ]);
-      if (r.changes === 0) {
-        const fresh = await service.get(id);
-        throw capacityTooLow(fresh.sold);
-      }
-      return service.get(id);
+        const sets = [];
+        const params = [];
+        for (const [champ, colonne] of Object.entries(COLONNES)) {
+          if (patch[champ] === undefined) continue;
+          sets.push(`${colonne} = ?`);
+          params.push(NORMALISE[champ] ? NORMALISE[champ](patch[champ]) : patch[champ]);
+        }
+        sets.push('updated_at = ?', 'version = version + 1');
+        params.push(now());
+
+        // La condition « sold <= capacity » est revérifiée par la base, dans la même instruction.
+        const r = await tx.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ? AND sold <= ?`, [
+          ...params,
+          id,
+          patch.capacity ?? current.capacity,
+        ]);
+        if (r.changes === 0) throw capacityBelowSold((await findEvent(tx, id)).sold);
+
+        // Annulation de l'événement : ses commandes et ses billets encore valides sont annulés.
+        if (patch.status === 'cancelled' && current.status !== 'cancelled') {
+          await tx.run("UPDATE tickets SET status = 'cancelled' WHERE event_id = ? AND status = 'valid'", [id]);
+          await tx.run("UPDATE orders SET status = 'cancelled' WHERE event_id = ? AND status <> 'cancelled'", [id]);
+          await tx.run('UPDATE events SET sold = 0 WHERE id = ?', [id]);
+        }
+
+        return findEvent(tx, id);
+      });
     },
 
     async remove(id) {
-      await service.get(id); // lève notFound si l'événement n'existe pas
+      await findEvent(db, id);
 
-      // Règle métier : un événement qui a fait l'objet de ventes ne se supprime pas (il s'annule).
+      // Règle métier : un événement qui a fait l'objet de commandes ne se supprime pas (il s'annule).
       // La condition est vérifiée par la base dans l'instruction DELETE elle-même.
       const r = await db.run(
         `DELETE FROM events
@@ -134,14 +166,7 @@ export function eventsService(db) {
             AND NOT EXISTS (SELECT 1 FROM orders WHERE event_id = ?)`,
         [id, id],
       );
-      if (r.changes === 0) {
-        throw conflict(
-          'event-has-sales',
-          'Événement avec des ventes',
-          'Des billets ont été vendus pour cet événement : annule-le (PATCH status = cancelled) au lieu de le supprimer',
-        );
-      }
+      if (r.changes === 0) throw eventHasOrders();
     },
   };
-  return service;
 }
