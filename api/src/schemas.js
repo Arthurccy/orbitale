@@ -53,3 +53,11 @@ export const OrderCreate = z
     buyerEmail: z.email({ message: 'Adresse e-mail invalide' }).max(254),
   })
   .strict();
+
+// OrderPatch (contrat) : seule la transition vers « cancelled » est exposée au client.
+// Un client ne peut donc pas se déclarer lui-même « paid ».
+export const OrderPatch = z
+  .object({
+    status: z.literal('cancelled'),
+  })
+  .strict();

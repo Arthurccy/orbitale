@@ -89,6 +89,39 @@ export function ordersService(db) {
       return { order, tickets: await db.all(TICKETS_OF_ORDER, [id]) };
     },
 
+    // Annulation : la commande et ses billets passent à « cancelled » et les places sont rendues.
+    async cancel(id) {
+      return db.tx(async (tx) => {
+        const order = await tx.get('SELECT * FROM orders WHERE id = ?', [id]);
+        if (!order) throw notFound('Commande');
+        if (order.status === 'cancelled') {
+          throw conflict('order-not-cancellable', 'Commande non annulable', 'Cette commande est déjà annulée');
+        }
+        const ev = await tx.get('SELECT starts_at FROM events WHERE id = ?', [order.event_id]);
+        if (new Date(ev.starts_at) <= new Date()) {
+          throw conflict('order-not-cancellable', 'Commande non annulable', 'L\'événement a déjà commencé');
+        }
+        const used = await tx.get("SELECT COUNT(*) AS n FROM tickets WHERE order_id = ? AND status = 'used'", [id]);
+        if (used.n > 0) {
+          throw conflict('order-not-cancellable', 'Commande non annulable', 'Au moins un billet a déjà été utilisé');
+        }
+
+        // La condition sur le statut est revérifiée dans l'instruction : deux annulations
+        // simultanées ne rendent pas deux fois les places.
+        const r = await tx.run("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status <> 'cancelled'", [id]);
+        if (r.changes === 0) {
+          throw conflict('order-not-cancellable', 'Commande non annulable', 'Cette commande est déjà annulée');
+        }
+        await tx.run("UPDATE tickets SET status = 'cancelled' WHERE order_id = ?", [id]);
+        await tx.run('UPDATE events SET sold = sold - ? WHERE id = ?', [order.quantity, order.event_id]);
+
+        return {
+          order: await tx.get('SELECT * FROM orders WHERE id = ?', [id]),
+          tickets: await tx.all(TICKETS_OF_ORDER, [id]),
+        };
+      });
+    },
+
     async listTickets(orderId) {
       const { tickets } = await service.get(orderId); // 404 si la commande n'existe pas
       return tickets;
