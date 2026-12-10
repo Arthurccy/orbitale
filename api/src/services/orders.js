@@ -1,28 +1,104 @@
-// Couche service des commandes et billets (TP en autonomie).
+// Couche service des commandes et billets : règles métier, sans rien savoir d'Express ni de HTTP.
 import { randomUUID, randomBytes } from 'node:crypto';
+import { notFound, conflict, unprocessable } from '../errors.js';
 
 // Code de billet lisible par une borne : ORB- suivi de 12 caractères hexadécimaux
 export const ticketCode = () => 'ORB-' + randomBytes(6).toString('hex').toUpperCase();
 
-export function ordersService(db) {
+const now = () => new Date().toISOString();
+
+// Représentations exposées par l'API (contrat), distinctes des lignes en base
+export function toTicket(t) {
   return {
-    // TODO (étape 5) : créer une commande et ses billets DANS UNE TRANSACTION (db.tx).
-    //  1. l'événement doit exister et être publié, sinon 422
-    //  2. il doit rester assez de places, sinon 409 (attention aux commandes simultanées !)
-    //  3. insérer la commande (total = prix × quantité), puis un billet par place
+    id: t.id,
+    orderId: t.order_id,
+    eventId: t.event_id,
+    code: t.code,
+    holderName: null, // pas encore collecté à la commande (contrat : nullable)
+    seatNumber: null, // placement libre pour l'instant (contrat : nullable)
+    price: t.price_cents,
+    status: t.status,
+    usedAt: t.used_at ?? null,
+    createdAt: t.created_at,
+  };
+}
+
+export function toOrder(o, tickets) {
+  return {
+    id: o.id,
+    eventId: o.event_id,
+    buyerEmail: o.buyer_email,
+    quantity: o.quantity,
+    total: o.total_cents,
+    currency: o.currency,
+    status: o.status,
+    tickets: tickets.map(toTicket),
+    createdAt: o.created_at,
+  };
+}
+
+const TICKETS_OF_ORDER = 'SELECT * FROM tickets WHERE order_id = ? ORDER BY code';
+
+export function ordersService(db) {
+  const service = {
+    // Création d'une commande et de ses billets, en tout ou rien.
     async create({ eventId, quantity, buyerEmail }) {
-      void randomUUID;
-      throw new Error('create : à implémenter');
+      return db.tx(async (tx) => {
+        // 1. L'événement ciblé par le corps doit exister et être publié.
+        //    L'URI /v1/orders existe : un eventId inconnu est une donnée invalide (422), pas un 404.
+        const ev = await tx.get('SELECT * FROM events WHERE id = ?', [eventId]);
+        if (!ev) throw unprocessable('eventId', 'Aucun événement ne correspond à cet identifiant');
+        if (ev.status !== 'published') throw unprocessable('eventId', 'Cet événement n\'est pas ouvert à la vente');
+
+        // 2. Réservation : la base vérifie ET écrit en une seule instruction.
+        //    Deux commandes simultanées ne peuvent pas obtenir la dernière place.
+        const reserved = await tx.run('UPDATE events SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity', [
+          quantity,
+          eventId,
+          quantity,
+        ]);
+        if (reserved.changes === 0) {
+          const left = await tx.get('SELECT capacity - sold AS remaining FROM events WHERE id = ?', [eventId]);
+          throw conflict('sold-out', 'Places insuffisantes', `Il reste ${left.remaining} place(s) pour ${quantity} demandée(s)`);
+        }
+
+        // 3. La commande (total calculé par le serveur, en centimes), puis un billet par place.
+        const orderId = randomUUID();
+        const ts = now();
+        await tx.run(
+          `INSERT INTO orders (id, event_id, buyer_email, quantity, total_cents, currency, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'paid', ?)`,
+          [orderId, eventId, buyerEmail, quantity, ev.price_cents * quantity, ev.currency, ts],
+        );
+        for (let i = 0; i < quantity; i++) {
+          await tx.run(
+            `INSERT INTO tickets (id, order_id, event_id, code, price_cents, status, created_at)
+             VALUES (?, ?, ?, ?, ?, 'valid', ?)`,
+            [randomUUID(), orderId, eventId, ticketCode(), ev.price_cents, ts],
+          );
+        }
+
+        const order = await tx.get('SELECT * FROM orders WHERE id = ?', [orderId]);
+        return { order, tickets: await tx.all(TICKETS_OF_ORDER, [orderId]) };
+      });
     },
 
-    // TODO (étape 6)
     async get(id) {
-      throw new Error('get : à implémenter');
+      const order = await db.get('SELECT * FROM orders WHERE id = ?', [id]);
+      if (!order) throw notFound('Commande');
+      return { order, tickets: await db.all(TICKETS_OF_ORDER, [id]) };
     },
 
-    // TODO (étape 6)
+    async listTickets(orderId) {
+      const { tickets } = await service.get(orderId); // 404 si la commande n'existe pas
+      return tickets;
+    },
+
     async getTicket(id) {
-      throw new Error('getTicket : à implémenter');
+      const ticket = await db.get('SELECT * FROM tickets WHERE id = ?', [id]);
+      if (!ticket) throw notFound('Billet');
+      return ticket;
     },
   };
+  return service;
 }

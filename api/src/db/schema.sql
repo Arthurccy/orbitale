@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS tickets (
   id       TEXT PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES orders (id),
   event_id TEXT NOT NULL REFERENCES events (id),
-  code     TEXT NOT NULL UNIQUE,
-  status   TEXT NOT NULL DEFAULT 'valid',
-  used_at  TEXT
+  code        TEXT NOT NULL UNIQUE,
+  price_cents INTEGER NOT NULL,              -- prix payé pour ce billet (contrat : Ticket.price)
+  status      TEXT NOT NULL DEFAULT 'valid',
+  used_at     TEXT,
+  created_at  TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_tickets_order ON tickets (order_id);

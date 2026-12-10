@@ -45,5 +45,11 @@ export const EventListQuery = z
   })
   .strict();
 
-// TODO (étape 5) : schéma de création de commande { eventId (uuid), quantity (1 à 10), buyerEmail }
-export const OrderCreate = z.object({}).strict();
+// OrderCreate (contrat) : l'acheteur ne fournit ni prix ni total, calculés par le serveur.
+export const OrderCreate = z
+  .object({
+    eventId: z.uuid({ message: 'Identifiant d\'événement (UUID) attendu' }),
+    quantity: z.number().int().min(1).max(10),
+    buyerEmail: z.email({ message: 'Adresse e-mail invalide' }).max(254),
+  })
+  .strict();
