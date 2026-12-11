@@ -16,7 +16,8 @@ const parseList = (header) => header.split(',').map((s) => s.trim()).filter(Bool
 export function noneMatchHits(header, etag) {
   if (!header) return false;
   const tags = parseList(header);
-  return tags.includes('*') || tags.some((t) => t.replace(/^W\//, '') === etag);
+  const opaque = (t) => t.replace(/^W\//, '');
+  return tags.includes('*') || tags.some((t) => opaque(t) === opaque(etag));
 }
 
 // If-Match (comparaison forte) : version de l'événement que le client a lue.
