@@ -92,13 +92,16 @@ export function ordersService(db) {
     },
 
     // Annulation : la commande et ses billets passent à « cancelled » et les places sont rendues.
+    // Idempotente : annuler une commande déjà annulée ne change rien et renvoie son état (200).
     async cancel(id) {
       return db.tx(async (tx) => {
+        const current = async () => ({
+          order: await tx.get('SELECT * FROM orders WHERE id = ?', [id]),
+          tickets: await tx.all(SELECT_ORDER_TICKETS, [id]),
+        });
         const order = await tx.get('SELECT * FROM orders WHERE id = ?', [id]);
         if (!order) throw notFound('Commande');
-        if (order.status === 'cancelled') {
-          throw orderNotCancellable('Cette commande est déjà annulée');
-        }
+        if (order.status === 'cancelled') return current();
         const ev = await tx.get('SELECT starts_at FROM events WHERE id = ?', [order.event_id]);
         if (new Date(ev.starts_at) <= new Date()) {
           throw orderNotCancellable('L\'événement a déjà commencé');
@@ -109,18 +112,13 @@ export function ordersService(db) {
         }
 
         // La condition sur le statut est revérifiée dans l'instruction : deux annulations
-        // simultanées ne rendent pas deux fois les places.
+        // simultanées ne rendent pas deux fois les places (la seconde ne change rien).
         const r = await tx.run("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status <> 'cancelled'", [id]);
-        if (r.changes === 0) {
-          throw orderNotCancellable('Cette commande est déjà annulée');
-        }
+        if (r.changes === 0) return current();
         await tx.run("UPDATE tickets SET status = 'cancelled' WHERE order_id = ?", [id]);
         await tx.run('UPDATE events SET sold = sold - ?, version = version + 1 WHERE id = ?', [order.quantity, order.event_id]);
 
-        return {
-          order: await tx.get('SELECT * FROM orders WHERE id = ?', [id]),
-          tickets: await tx.all(SELECT_ORDER_TICKETS, [id]),
-        };
+        return current();
       });
     },
 
