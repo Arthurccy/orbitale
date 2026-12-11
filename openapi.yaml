@@ -416,10 +416,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EventV2'
+                $ref: '#/components/schemas/EventV2Projected'
             application/xml:
               schema:
-                $ref: '#/components/schemas/EventV2'
+                $ref: '#/components/schemas/EventV2Projected'
         '304':
           $ref: '#/components/responses/NotModified'
         '404':
@@ -1403,6 +1403,48 @@ components:
           format: date-time
           readOnly: true
 
+    EventV2Projected:
+      type: object
+      description: Représentation v2 d'un événement potentiellement projetée via ?fields=... (id toujours présent)
+      xml:
+        name: event
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          minLength: 3
+          maxLength: 120
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        venue:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+        remaining:
+          type: integer
+          readOnly: true
+        price:
+          $ref: '#/components/schemas/Price'
+        status:
+          type: string
+          enum: [draft, published, cancelled]
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+
     EventPageV2:
       type: object
       required: [data, page]
@@ -1410,7 +1452,7 @@ components:
         data:
           type: array
           items:
-            $ref: '#/components/schemas/EventV2'
+            $ref: '#/components/schemas/EventV2Projected'
         page:
           $ref: '#/components/schemas/Page'
 

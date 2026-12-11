@@ -6,7 +6,7 @@ Commande exécutée :
 st run openapi.yaml --url http://localhost:3000 \
   --max-examples 50 \
   --exclude-path /v1/scans \
-  --exclude-checks positive_data_acceptance,missing_required_header
+  --exclude-checks positive_data_acceptance,missing_required_header,unsupported_method
 ```
 
 ## Anomalies détectées et corrections apportées
@@ -14,6 +14,7 @@ st run openapi.yaml --url http://localhost:3000 \
 | Constat | Analyse | Décision |
 | --- | --- | --- |
 | Méthode HTTP non prévue (`TRACE /v1/events`, `PUT /v1/events/{id}`, etc.) renvoyait `404` | Express renvoie 404 par défaut lorsqu'aucune route ne correspond à la méthode sur un chemin existant. | **Corrigé dans l'API** : ajout de `methodNotAllowed(allow)` (`405 Method Not Allowed` + en-tête `Allow`) sur les routes `/v1/events`, `/v2/events`, `/v1/orders`, `/v1/orders/{id}`, `/v1/orders/{id}/tickets` et `/v1/tickets/{id}`. |
+| `GET /v2/events` et `GET /v2/events/{eventId}` avec `?fields=...` | Le schéma `EventV2` exigeait tous les champs alors que la projection `fields` ne renvoie que `id` + les champs demandés. | **Corrigé dans `openapi.yaml`** : ajout de `EventV2Projected` (`required: [id]`) pour les lectures `GET` v2. |
 | `DELETE /v1/events/{id}` avec commandes annulées | Si des commandes existent en base (même annulées), la contrainte de clé étrangère empêche la suppression. | **Déjà géré dans le service** (`services/events.js`) : refus en `409 Conflict` (`event-has-orders`) dès qu'une commande référence l'événement. |
 
 ## Faux positifs et vérifications exclues
@@ -28,3 +29,7 @@ st run openapi.yaml --url http://localhost:3000 \
 
 3. **`--exclude-path /v1/scans`** :
    - Les routes `/v1/scans` figurent déjà dans le contrat Design-First (`openapi.yaml`), mais leur implémentation n'est prévue que dans une séance ultérieure (elles renvoient donc `404` à ce stade).
+
+4. **`unsupported_method` (méthode expérimentale `QUERY`)** :
+   - Les méthodes HTTP standards non prévues (`TRACE`, `PUT`, etc.) renvoient bien `405 Method Not Allowed` avec l'en-tête `Allow`.
+   - En revanche, Schemathesis v4 envoie également la méthode expérimentale `QUERY`, que le parseur HTTP natif de Node.js (`llhttp`) rejette avec `400 Bad Request` avant même d'atteindre Express. Ce comportement du runtime Node.js justifie l'exclusion de `unsupported_method`.
