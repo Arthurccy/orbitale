@@ -4,7 +4,8 @@ import { validateBody, validateQuery } from '../middleware/validate.js';
 import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
 import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
-import { preconditionRequired } from '../errors.js';
+import { preconditionRequired, notAcceptable } from '../errors.js';
+import { toXml } from '../xml.js';
 import { encodeCursor } from '../cursor.js';
 
 // Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
@@ -31,13 +32,24 @@ export function eventsRouter(events) {
     res.json(body);
   });
 
+  // Négociation de contenu : Accept choisit le format (JSON par défaut), 406 si aucun ne convient.
   r.get('/:id', async (req, res) => {
     const ev = await events.get(req.params.id);
-    // Cache conditionnel : le client a déjà la version courante → 304, sans corps.
-    if (noneMatchHits(req.get('If-None-Match'), etagOf(ev))) {
-      return res.status(304).set('ETag', etagOf(ev)).end();
-    }
-    sendEvent(res, ev);
+    res.vary('Accept'); // la réponse dépend de Accept : un cache partagé doit en tenir compte
+    // Cache conditionnel : le client a déjà la version courante dans ce format → 304, sans corps.
+    const send = (format, write) => {
+      const etag = etagOf(ev, format);
+      res.set('ETag', etag);
+      if (noneMatchHits(req.get('If-None-Match'), etag)) return res.status(304).end();
+      write();
+    };
+    res.format({
+      'application/json': () => send('json', () => res.json(toEvent(ev))),
+      'application/xml': () => send('xml', () => res.type('application/xml').send(toXml('event', toEvent(ev)))),
+      default: () => {
+        throw notAcceptable();
+      },
+    });
   });
 
   r.post('/', validateBody(EventCreate), async (req, res) => {
