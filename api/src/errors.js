@@ -1,4 +1,5 @@
 // Erreurs au format RFC 9457 « Problem Details for HTTP APIs » (S1, S3).
+import { DomainError } from './domain/errors.js';
 
 export const PROBLEM_BASE = 'https://api.orbitale.test/problems/';
 
@@ -19,12 +20,55 @@ export class Problem extends Error {
   }
 }
 
+// Erreur HTTP « ressource introuvable » (utilisée par la couche HTTP pour une route inconnue).
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
 
-export const conflict = (slug, title, detail) => new Problem(409, slug, title, detail);
+// Correspondance erreur métier -> statut HTTP : le SEUL endroit où le métier rencontre HTTP.
+const DOMAIN_TO_HTTP = {
+  'not-found': [404, 'Ressource introuvable'],
+  'unknown-event': [422, 'Événement inconnu'],
+  'event-not-on-sale': [422, 'Événement non ouvert à la vente'],
+  'sold-out': [409, 'Places insuffisantes'],
+  'capacity-below-sold': [409, 'Capacité insuffisante'],
+  'event-has-orders': [409, 'Événement avec des commandes'],
+  'invalid-status-transition': [409, 'Changement de statut interdit'],
+  'starts-in-past': [422, 'Date de début passée'],
+  'order-not-cancellable': [409, 'Commande non annulable'],
+};
 
-export const unprocessable = (field, message) =>
-  new Problem(422, 'validation', 'Requête invalide', message, { errors: [{ field, message }] });
+function fromDomain(err) {
+  const mapping = DOMAIN_TO_HTTP[err.code];
+  if (!mapping) return undefined;
+  const [status, title] = mapping;
+  // Une donnée du corps qui contredit une règle métier est signalée champ par champ, comme une 422 de validation.
+  const extra = status === 422 && err.field ? { errors: [{ field: err.field, message: err.message }] } : {};
+  return new Problem(status, err.code, title, err.message, extra);
+}
+
+// Erreurs levées par Express/body-parser avant nos routes (corps illisible, encodage, URI mal formée).
+function fromHttpLayer(err) {
+  if (err.type === 'entity.parse.failed') {
+    return new Problem(400, 'malformed-json', 'JSON mal formé', 'Le corps de la requête n\'est pas un JSON valide');
+  }
+  if (err.type === 'entity.too.large') {
+    return new Problem(413, 'payload-too-large', 'Corps trop volumineux', 'Le corps de la requête dépasse 100 ko');
+  }
+  if (err.type === 'charset.unsupported') {
+    return new Problem(415, 'unsupported-media-type', 'Type de contenu non supporté', 'Envoie le corps en JSON encodé en UTF-8');
+  }
+  if (err.type === 'encoding.unsupported') {
+    return new Problem(415, 'unsupported-media-type', 'Encodage non supporté', 'Content-Encoding accepté : identity, gzip ou deflate');
+  }
+  if (typeof err.code === 'string' && err.code.startsWith('Z_')) {
+    return new Problem(400, 'malformed-body', 'Corps illisible', 'Le corps ne correspond pas au Content-Encoding annoncé');
+  }
+  // Toute autre erreur client signalée par Express (ex. URI mal encodée) : on garde son statut 4xx.
+  const status = err.status ?? err.statusCode;
+  if (Number.isInteger(status) && status >= 400 && status < 500) {
+    return new Problem(status, 'bad-request', 'Requête invalide', 'La requête ne peut pas être interprétée');
+  }
+  return undefined;
+}
 
 export function sendProblem(res, req, problem) {
   for (const [k, v] of Object.entries(problem.headers ?? {})) res.set(k, v);
@@ -46,12 +90,8 @@ export function sendProblem(res, req, problem) {
 export function problemHandler(err, req, res, next) {
   if (err instanceof Problem) return sendProblem(res, req, err);
 
-  if (err.type === 'entity.parse.failed') {
-    return sendProblem(res, req, new Problem(400, 'malformed-json', 'JSON mal formé', 'Le corps de la requête n\'est pas un JSON valide'));
-  }
-  if (err.type === 'entity.too.large') {
-    return sendProblem(res, req, new Problem(413, 'payload-too-large', 'Corps trop volumineux', 'Le corps de la requête dépasse 100 ko'));
-  }
+  const problem = (err instanceof DomainError ? fromDomain(err) : undefined) ?? fromHttpLayer(err);
+  if (problem) return sendProblem(res, req, problem);
 
   // Erreur inattendue : on journalise côté serveur, on ne divulgue rien au client (S12).
   console.error(`[${req.method} ${req.originalUrl}]`, err);

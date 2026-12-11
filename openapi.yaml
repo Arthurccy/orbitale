@@ -100,7 +100,9 @@ paths:
       tags: [Événements]
       operationId: createEvent
       summary: Créer un nouvel événement
-      description: Permet à un organisateur de publier un nouvel événement.
+      description: |
+        Permet à un organisateur de créer un événement (brouillon ou publié).
+        Une date de début passée est refusée en 422 (champ startsAt).
       requestBody:
         required: true
         content:
@@ -141,8 +143,6 @@ paths:
                 updatedAt: '2026-11-20T11:00:00.000Z'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -183,7 +183,13 @@ paths:
       tags: [Événements]
       operationId: updateEvent
       summary: Modifier partiellement un événement
-      description: Met à jour un ou plusieurs champs d'un événement existant sans écraser le reste.
+      description: |
+        Met à jour un ou plusieurs champs d'un événement existant sans écraser le reste.
+        Cycle de vie : draft <-> published -> cancelled ; cancelled est définitif et le retour
+        en draft est refusé dès qu'un billet est vendu (409 invalid-status-transition).
+        Une capacité inférieure aux billets vendus est refusée (409 capacity-below-sold), une date
+        de début passée aussi (422, champ startsAt). Passer en cancelled annule, dans la même
+        transaction, les commandes et les billets encore valides de l'événement.
       requestBody:
         required: true
         content:
@@ -228,7 +234,10 @@ paths:
       tags: [Événements]
       operationId: deleteEvent
       summary: Supprimer un événement
-      description: Supprime un événement s'il n'a fait l'objet d'aucune vente de billet.
+      description: |
+        Supprime un événement qui n'a fait l'objet d'aucune commande. S'il a des commandes, même
+        annulées, le serveur répond 409 event-has-orders : l'événement doit être annulé
+        (PATCH status = cancelled), car les commandes sont conservées comme historique.
       responses:
         '204':
           description: Événement supprimé avec succès (aucun corps renvoyé)
@@ -246,7 +255,8 @@ paths:
         Réserve des places et génère la commande avec ses billets associés.
         Si l'événement est complet (places restantes insuffisantes), le serveur répond 409 Conflict.
         Si l'eventId du corps ne correspond à aucun événement, le serveur répond 422 (la ressource
-        ciblée par l'URI, /v1/orders, existe bien : ce n'est donc pas un 404).
+        ciblée par l'URI, /v1/orders, existe bien : ce n'est donc pas un 404). Même réponse 422
+        (champ eventId) si l'événement n'est pas publié ou a déjà commencé.
       requestBody:
         required: true
         content:
@@ -351,7 +361,8 @@ paths:
       description: |
         Annule une commande sans verbe dans l'URI : le client transmet la transition d'état
         {"status": "cancelled"}. Les billets associés passent au statut cancelled.
-        Répond 409 si la commande n'est plus annulable (déjà annulée ou événement passé).
+        Répond 409 si la commande n'est plus annulable (déjà annulée, événement commencé ou
+        billet déjà utilisé).
       requestBody:
         required: true
         content:
@@ -604,10 +615,10 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           example:
-            type: https://api.orbitale.test/problems/bad-request
-            title: Requête syntaxiquement invalide
+            type: https://api.orbitale.test/problems/malformed-json
+            title: JSON mal formé
             status: 400
-            detail: Le corps JSON fourni est illisible ou corrompu.
+            detail: Le corps de la requête n'est pas un JSON valide
             instance: /v1/events
 
     NotFound:
@@ -624,16 +635,16 @@ components:
             instance: /v1/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
 
     Conflict:
-      description: "L'état courant de la ressource interdit l'opération (ex: événement complet, commande déjà annulée, événement avec billets vendus)"
+      description: "L'état courant de la ressource interdit l'opération. Types possibles : sold-out, capacity-below-sold, event-has-orders, invalid-status-transition, order-not-cancellable"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
           example:
-            type: https://api.orbitale.test/problems/conflict
-            title: Conflit d'état métier
+            type: https://api.orbitale.test/problems/sold-out
+            title: Places insuffisantes
             status: 409
-            detail: L'événement est complet (places restantes insuffisantes pour la quantité demandée).
+            detail: Il reste 1 place(s) pour 2 demandée(s)
             instance: /v1/orders
 
     UnsupportedMediaType:

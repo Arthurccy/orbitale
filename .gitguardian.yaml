@@ -1,0 +1,9 @@
+# Configuration de l'analyse de secrets GitGuardian.
+# verif/ contient les scripts de vérification fournis avec le cours : ils utilisent un faux
+# compte de test (sonde@orbitale.test) pour détecter si l'authentification existe déjà.
+# Ce n'est pas un secret ; on exclut ce dossier pour éviter les faux positifs.
+version: 2
+
+secret:
+  ignored_paths:
+    - "verif/**"
