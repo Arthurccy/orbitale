@@ -73,7 +73,9 @@ const findEvent = async (db, id) => {
 
 export function eventsService(db) {
   return {
-    async list({ status, venue, limit } = {}) {
+    // Une page de la liste, triée par (starts_at, id) : tri total, deux événements à la même heure
+    // sont départagés par leur identifiant. On lit limit + 1 lignes pour savoir s'il reste une page.
+    async list({ status, venue, limit = 20, cursor } = {}) {
       // Filtres optionnels : fragments SQL fixes, valeurs toujours passées en paramètres.
       const where = [];
       const params = [];
@@ -85,8 +87,14 @@ export function eventsService(db) {
         where.push('venue = ?');
         params.push(venue);
       }
+      // Curseur : uniquement les lignes situées strictement après (startsAt, id) du dernier élément vu.
+      if (cursor) {
+        where.push('(starts_at > ? OR (starts_at = ? AND id > ?))');
+        params.push(cursor.startsAt, cursor.startsAt, cursor.id);
+      }
       const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-      return db.all(`SELECT * FROM events ${clause} ORDER BY starts_at, id LIMIT ?`, [...params, limit]);
+      const rows = await db.all(`SELECT * FROM events ${clause} ORDER BY starts_at, id LIMIT ?`, [...params, limit + 1]);
+      return { items: rows.slice(0, limit), hasMore: rows.length > limit };
     },
 
     async get(id) {

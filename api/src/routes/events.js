@@ -5,6 +5,7 @@ import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
 import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
 import { preconditionRequired } from '../errors.js';
+import { encodeCursor } from '../cursor.js';
 
 // Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
 const sendEvent = (res, ev, status = 200) => res.status(status).set('ETag', etagOf(ev)).json(toEvent(ev));
@@ -13,8 +14,16 @@ export function eventsRouter(events) {
   const r = Router();
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
-    const rows = await events.list(req.validQuery);
-    const body = { data: rows.map(toEvent) };
+    const { limit } = req.validQuery;
+    const { items, hasMore } = await events.list(req.validQuery);
+    const nextCursor = hasMore ? encodeCursor(items.at(-1)) : null;
+    const body = { data: items.map(toEvent), page: { limit, nextCursor } };
+    // Lien vers la page suivante (RFC 8288) : mêmes paramètres, avec le nouveau curseur.
+    if (nextCursor) {
+      const next = new URL(req.originalUrl, 'http://orbitale');
+      next.searchParams.set('cursor', nextCursor);
+      res.append('Link', `<${next.pathname}${next.search}>; rel="next"`);
+    }
     // Cache conditionnel sur la page renvoyée (bonus S4).
     const etag = etagOfPage(body);
     res.set('ETag', etag);
