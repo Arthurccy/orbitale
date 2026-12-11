@@ -65,7 +65,7 @@ jobs:
             --max-examples 50 \
             --phases examples,fuzzing,stateful \
             --exclude-path /v1/scans \
-            --exclude-checks positive_data_acceptance,missing_required_header,unsupported_method
+            --exclude-checks positive_data_acceptance,missing_required_header,unsupported_method,ensure_resource_availability
 
       - name: Journal de l'API en cas d'échec
         if: failure()

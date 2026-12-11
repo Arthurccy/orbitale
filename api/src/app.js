@@ -1,6 +1,6 @@
 // Assemblage : middlewares, routes, gestion d'erreurs centralisée.
 import express from 'express';
-import { problemHandler, notFound } from './errors.js';
+import { problemHandler, notFound, Problem } from './errors.js';
 import { requireJson } from './middleware/validate.js';
 import { idempotency } from './middleware/idempotency.js';
 import { eventsService } from './services/events.js';
@@ -11,6 +11,26 @@ import { docsRouter } from './docs.js';
 import { deprecated } from './middleware/deprecation.js';
 import { usageLog } from './middleware/usage-log.js';
 
+// PostgreSQL rejette les octets nuls (\0) en UTF-8 (erreur 22021 → 500) : on les filtre en amont.
+const hasNullByte = (v) =>
+  typeof v === 'string'
+    ? v.includes('\0')
+    : Array.isArray(v)
+      ? v.some(hasNullByte)
+      : v && typeof v === 'object'
+        ? Object.values(v).some(hasNullByte)
+        : false;
+
+function rejectNullBytes(req, res, next) {
+  if (hasNullByte(req.path)) throw notFound(`Route ${req.method} ${req.path}`);
+  if (hasNullByte(req.query) || hasNullByte(req.body)) {
+    throw new Problem(422, 'validation', 'Requête invalide', 'Les caractères nuls (NUL) ne sont pas autorisés', {
+      errors: [{ field: '(requête)', message: 'Les caractères nuls (NUL) ne sont pas autorisés' }],
+    });
+  }
+  next();
+}
+
 export function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
@@ -18,6 +38,7 @@ export function createApp(db) {
 
   app.use(requireJson); // 415 si le corps n'est pas annoncé en JSON
   app.use(express.json({ limit: '100kb' })); // 400 si le JSON est mal formé (voir errors.js)
+  app.use(rejectNullBytes);
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
   app.use(docsRouter()); // Swagger UI sur /docs, contrat sur /openapi.yaml
