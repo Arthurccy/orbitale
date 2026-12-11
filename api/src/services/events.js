@@ -12,6 +12,8 @@ import {
 const now = () => new Date().toISOString();
 const toUtc = (iso) => new Date(iso).toISOString();
 const isPast = (iso) => new Date(iso) <= new Date();
+// Recherche LIKE : % et _ sont des jokers SQL, et \ notre caractère d'échappement ; on les neutralise.
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
 
 // Représentation exposée par l'API (contrat) ≠ ligne en base (snake_case, colonnes internes)
 export function toEvent(ev) {
@@ -75,7 +77,8 @@ export function eventsService(db) {
   return {
     // Une page de la liste, triée par (starts_at, id) : tri total, deux événements à la même heure
     // sont départagés par leur identifiant. On lit limit + 1 lignes pour savoir s'il reste une page.
-    async list({ status, venue, limit = 20, cursor } = {}) {
+    // sort = '-startsAt' : ordre décroissant, et la condition du curseur s'inverse (« strictement avant »).
+    async list({ status, venue, from, to, q, sort = 'startsAt', limit = 20, cursor } = {}) {
       // Filtres optionnels : fragments SQL fixes, valeurs toujours passées en paramètres.
       const where = [];
       const params = [];
@@ -87,13 +90,31 @@ export function eventsService(db) {
         where.push('venue = ?');
         params.push(venue);
       }
-      // Curseur : uniquement les lignes situées strictement après (startsAt, id) du dernier élément vu.
+      // from / to : dates déjà normalisées en UTC par la validation, comparables à starts_at.
+      if (from) {
+        where.push('starts_at >= ?');
+        params.push(from);
+      }
+      if (to) {
+        where.push('starts_at <= ?');
+        params.push(to);
+      }
+      // Recherche insensible à la casse dans le titre (LOWER des deux côtés : SQLite et PostgreSQL).
+      if (q) {
+        where.push("LOWER(title) LIKE ? ESCAPE '\\'");
+        params.push(`%${escapeLike(q.toLowerCase())}%`);
+      }
+      // Curseur : uniquement les lignes situées strictement après (startsAt, id) du dernier élément vu,
+      // dans le sens du tri.
+      const desc = sort === '-startsAt';
+      const after = desc ? '<' : '>';
       if (cursor) {
-        where.push('(starts_at > ? OR (starts_at = ? AND id > ?))');
+        where.push(`(starts_at ${after} ? OR (starts_at = ? AND id ${after} ?))`);
         params.push(cursor.startsAt, cursor.startsAt, cursor.id);
       }
       const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-      const rows = await db.all(`SELECT * FROM events ${clause} ORDER BY starts_at, id LIMIT ?`, [...params, limit + 1]);
+      const order = desc ? 'starts_at DESC, id DESC' : 'starts_at, id';
+      const rows = await db.all(`SELECT * FROM events ${clause} ORDER BY ${order} LIMIT ?`, [...params, limit + 1]);
       return { items: rows.slice(0, limit), hasMore: rows.length > limit };
     },
 
