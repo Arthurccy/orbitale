@@ -73,7 +73,7 @@ const findEvent = async (db, id) => {
 
 export function eventsService(db) {
   return {
-    async list({ status, venue, page = 1, per_page: perPage = 20 } = {}) {
+    async list({ status, venue, limit } = {}) {
       // Filtres optionnels : fragments SQL fixes, valeurs toujours passées en paramètres.
       const where = [];
       const params = [];
@@ -86,11 +86,7 @@ export function eventsService(db) {
         params.push(venue);
       }
       const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-      return db.all(`SELECT * FROM events ${clause} ORDER BY starts_at, id LIMIT ? OFFSET ?`, [
-        ...params,
-        perPage,
-        (page - 1) * perPage,
-      ]);
+      return db.all(`SELECT * FROM events ${clause} ORDER BY starts_at, id LIMIT ?`, [...params, limit]);
     },
 
     async get(id) {
