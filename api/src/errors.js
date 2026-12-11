@@ -24,6 +24,10 @@ export class Problem extends Error {
 // Erreur HTTP « ressource introuvable » (utilisée par la couche HTTP pour une route inconnue).
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
 
+// Méthode HTTP non prévue sur une route existante (RFC 9110 : en-tête Allow obligatoire).
+export const methodNotAllowed = (allow) =>
+  new Problem(405, 'method-not-allowed', 'Méthode non autorisée', `Méthodes autorisées : ${allow}`).withHeader('Allow', allow);
+
 // Négociation de contenu : aucun des formats acceptés par le client (Accept) n'est disponible.
 export const notAcceptable = () =>
   new Problem(406, 'not-acceptable', 'Format non disponible', 'Formats disponibles : application/json, application/xml');

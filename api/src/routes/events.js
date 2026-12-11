@@ -6,7 +6,7 @@ import { validateBody, validateQuery } from '../middleware/validate.js';
 import { EventCreate, EventPatch, EventCreateV2, EventPatchV2, EventListQuery, EventListQueryV2, EventQueryV2 } from '../schemas.js';
 import { toEvent } from '../services/events.js';
 import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
-import { preconditionRequired, notAcceptable } from '../errors.js';
+import { preconditionRequired, notAcceptable, methodNotAllowed } from '../errors.js';
 import { toXml } from '../xml.js';
 import { encodeCursor } from '../cursor.js';
 import { toV2, fromV2, project } from '../v2.js';
@@ -89,6 +89,13 @@ export function eventsRouter(events, version = 1) {
   r.delete('/:id', async (req, res) => {
     await events.remove(req.params.id);
     res.status(204).end();
+  });
+
+  r.all('/', () => {
+    throw methodNotAllowed('GET, POST');
+  });
+  r.all('/:id', () => {
+    throw methodNotAllowed('GET, PATCH, DELETE');
   });
 
   return r;

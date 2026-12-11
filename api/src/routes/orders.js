@@ -1,5 +1,6 @@
 // Routes des commandes et billets : traduit HTTP <-> appels de service. Aucune règle métier ici.
 import { Router } from 'express';
+import { methodNotAllowed } from '../errors.js';
 import { validateBody } from '../middleware/validate.js';
 import { OrderCreate, OrderPatch } from '../schemas.js';
 import { toOrder, toTicket } from '../services/orders.js';
@@ -30,6 +31,19 @@ export function ordersRouter(orders, { idempotent }) {
 
   r.get('/tickets/:id', async (req, res) => {
     res.json(toTicket(await orders.getTicket(req.params.id)));
+  });
+
+  r.all('/orders', () => {
+    throw methodNotAllowed('POST');
+  });
+  r.all('/orders/:id', () => {
+    throw methodNotAllowed('GET, PATCH');
+  });
+  r.all('/orders/:id/tickets', () => {
+    throw methodNotAllowed('GET');
+  });
+  r.all('/tickets/:id', () => {
+    throw methodNotAllowed('GET');
   });
 
   return r;

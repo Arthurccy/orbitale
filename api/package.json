@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "test": "node --test \"test/**/*.test.js\"",
     "verif": "node ../verif/verif_s03.mjs",
     "verif:s04": "node ../verif/verif_s04.mjs",
     "verif:docs": "node scripts/docs.mjs",
@@ -20,6 +21,7 @@
   },
   "dependencies": {
     "express": "^5.2.1",
+    "pg": "^8.23.1",
     "swagger-ui-dist": "^5.36.0",
     "zod": "^4.6.5"
   },
