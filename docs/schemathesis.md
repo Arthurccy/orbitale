@@ -1,14 +1,16 @@
 # Tests de contrat avec Schemathesis (S6)
 
-Commande exécutée :
+Commande exécutée (identique dans `.github/workflows/ci.yml`) :
 
 ```bash
 st run openapi.yaml --url http://localhost:3000 \
   --max-examples 50 \
-  --phases examples,fuzzing,stateful \
   --exclude-path /v1/scans \
-  --exclude-checks positive_data_acceptance,missing_required_header,unsupported_method,ensure_resource_availability
+  --exclude-checks positive_data_acceptance,missing_required_header
 ```
+
+Les quatre phases tournent (examples, coverage, fuzzing, stateful). Résultat sur PostgreSQL, après la revue :
+1668, 1758 et 1761 cas générés avec les graines 11, 22 et 33, tous passés, aucune réponse 500 dans le journal de l'API.
 
 ## Anomalies détectées et corrections apportées
 
@@ -18,6 +20,9 @@ st run openapi.yaml --url http://localhost:3000 \
 | `GET /v2/events` et `GET /v2/events/{eventId}` avec `?fields=...` | Le schéma `EventV2` exigeait tous les champs alors que la projection `fields` ne renvoie que `id` + les champs demandés. | **Corrigé dans `openapi.yaml`** : ajout de `EventV2Projected` (`required: [id]`) pour les lectures `GET` v2. |
 | Octets nuls (`\0`) en fuzzing sur PostgreSQL | PostgreSQL rejette les octets nuls en UTF-8 (erreur `22021` → `500`). | **Corrigé dans l'API** : middleware `rejectNullBytes` dans `app.js` (`404` dans le chemin, `422` dans la query ou le corps). |
 | `422` `idempotency-key-reused` sans propriété `errors` | Le contrat `ValidationProblem` (422) impose un tableau `errors`, absent de la réponse `keyReused()`. | **Corrigé dans l'API** : ajout de `errors: [{ field: 'Idempotency-Key', ... }]` dans `middleware/idempotency.js`. |
+| Octet nul dans un identifiant de chemin (`GET /v1/events/%00`, et 6 autres routes) → `500` sur PostgreSQL | Trouvé en revue, pas par Schemathesis (la phase coverage était désactivée). Le filtre `rejectNullBytes` testait `req.path`, encore encodé (`%00`) ; la forme décodée arrivait dans `req.params` puis en SQL. | **Corrigé dans l'API** : le filtre teste le chemin décodé (`404`). Test de régression dans `api/test/api.test.js`, rejoué sur PostgreSQL en CI (`TEST_DATABASE_URL`). |
+| Requête Newman 9 (dépréciation v1) rouge dès que la base contient deux événements | L'API envoyait deux en-têtes `Link` séparés (`successor-version`, puis `next`) ; Postman ne lit que le dernier. La CI passait parce que sa base était vide (pas de page suivante). | **Corrigé dans l'API** : un seul en-tête `Link`, liens séparés par des virgules, comme le décrit le contrat (`api/src/link.js`). Test de régression ajouté. |
+| `405` absent du contrat | L'API renvoie `405` + `Allow`, mais aucune opération ne le documentait. | **Corrigé dans `openapi.yaml`** : réponse `MethodNotAllowed` (en-tête `Allow`) sur les 15 opérations implémentées. |
 | `DELETE /v1/events/{id}` avec commandes annulées | Si des commandes existent en base (même annulées), la contrainte de clé étrangère empêche la suppression. | **Déjà géré dans le service** (`services/events.js`) : refus en `409 Conflict` (`event-has-orders`) dès qu'une commande référence l'événement. |
 
 ## Faux positifs et vérifications exclues
@@ -33,10 +38,11 @@ st run openapi.yaml --url http://localhost:3000 \
 3. **`--exclude-path /v1/scans`** :
    - Les routes `/v1/scans` figurent déjà dans le contrat Design-First (`openapi.yaml`), mais leur implémentation n'est prévue que dans une séance ultérieure (elles renvoient donc `404` à ce stade).
 
-4. **`unsupported_method` et `--phases examples,fuzzing,stateful` (méthode expérimentale `QUERY`)** :
-   - Les méthodes HTTP standards non prévues (`TRACE`, `PUT`, etc.) renvoient bien `405 Method Not Allowed` avec l'en-tête `Allow`.
-   - En revanche, Schemathesis v4 (notamment dans sa phase `coverage`) envoie la méthode expérimentale `QUERY` (avec ou sans corps), que le parseur HTTP natif de Node.js (`llhttp`) rejette en `400` ou par fermeture de connexion avant même d'atteindre Express. C'est pourquoi `unsupported_method` est exclu et la phase `coverage` désactivée.
+## Exclusions retirées après la revue
 
-5. **`ensure_resource_availability` (`ST302`)** :
-   - En phase *stateful*, Schemathesis crée un événement via `POST /v1/events`, le supprime via `DELETE /v2/events/{id}`, puis tente de le manipuler via `/v1/events/{id}` et reçoit `404`.
-   - Comme `/v1/events/{id}` et `/v2/events/{id}` exposent la même ressource en base (coexistence v1/v2), ce `404` après suppression par la v2 est attendu.
+La première version de la CI excluait aussi `unsupported_method` et `ensure_resource_availability`, et désactivait la phase coverage (`--phases examples,fuzzing,stateful`). La raison donnée était que la méthode `QUERY` serait rejetée par le parseur HTTP de Node.js avant Express. Ce n'est pas reproduit : `QUERY /v1/events` et `QUERY /v2/events` (avec ou sans corps) reçoivent bien `405` et `Allow`. Avec les quatre phases et ces deux vérifications réactivées, Schemathesis passe sur trois graines différentes. Les exclusions sont donc retirées : une vérification n'est désactivée que si un échec réel est justifié.
+
+## Avertissements restants (non bloquants)
+
+- **`PATCH /v1/events/{eventId}` et `PATCH /v2/events/{eventId}` : « Missing test data » et « Schema validation mismatch ».** Ces opérations exigent un `If-Match` égal à l'ETag courant. Schemathesis génère des valeurs d'`If-Match` au hasard : il obtient surtout `412` (ETag périmé), `428` ou `404` (identifiant inventé), et atteint rarement la logique de modification. C'est le comportement voulu (concurrence optimiste, S4). La logique de `PATCH` est couverte par les tests d'intégration (`If-Match périmé refusé en 412`) et par `verif_s04`.
+- **`GET /v2/events/{eventId}` et `POST /v1/orders` : « Schema validation mismatch ».** `fields` n'accepte qu'une liste de noms connus, et une commande n'aboutit que pour un événement publié qui a encore des places : le schéma ne peut pas exprimer ces règles, donc la plupart des données générées sont refusées en `422` ou `409`. Les cas réussis sont couverts par Newman et les tests d'intégration.

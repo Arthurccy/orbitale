@@ -63,9 +63,8 @@ jobs:
           pipx install schemathesis
           st run openapi.yaml --url http://localhost:3000 \
             --max-examples 50 \
-            --phases examples,fuzzing,stateful \
             --exclude-path /v1/scans \
-            --exclude-checks positive_data_acceptance,missing_required_header,unsupported_method,ensure_resource_availability
+            --exclude-checks positive_data_acceptance,missing_required_header
 
       - name: Journal de l'API en cas d'échec
         if: failure()
