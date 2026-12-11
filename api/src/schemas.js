@@ -4,35 +4,77 @@ import { decodeCursor } from './cursor.js';
 
 const isoDateTime = z.string().datetime({ offset: true, message: 'Date ISO 8601 attendue (ex. 2027-03-19T20:00:00Z)' });
 
+// Champs d'un événement, partagés par les schémas v1 et v2 (une seule définition des bornes).
+const field = {
+  title: z.string().trim().min(3).max(120),
+  description: z.string().max(2000).nullable(),
+  venue: z.string().trim().min(2).max(120),
+  startsAt: isoDateTime,
+  capacity: z.number().int().min(1).max(100_000),
+  amount: z.number().int().min(1).max(1_000_000), // en centimes
+  currency: z.enum(['EUR']),
+  createStatus: z.enum(['draft', 'published']),
+  status: z.enum(['draft', 'published', 'cancelled']),
+};
+
+const notEmpty = (data) => Object.keys(data).length > 0;
+const NOT_EMPTY = { message: 'Le corps doit contenir au moins un champ à modifier' };
+
+// v1 : title, price en centimes, currency à part
 export const EventCreate = z
   .object({
-    title: z.string().trim().min(3).max(120),
-    description: z.string().max(2000).nullable().optional(),
-    venue: z.string().trim().min(2).max(120),
-    startsAt: isoDateTime,
-    capacity: z.number().int().min(1).max(100_000),
-    price: z.number().int().min(1).max(1_000_000), // en centimes
-    currency: z.enum(['EUR']).optional(),
-    status: z.enum(['draft', 'published']).optional(),
+    title: field.title,
+    description: field.description.optional(),
+    venue: field.venue,
+    startsAt: field.startsAt,
+    capacity: field.capacity,
+    price: field.amount,
+    currency: field.currency.optional(),
+    status: field.createStatus.optional(),
   })
   .strict();
 
 export const EventPatch = z
   .object({
-    title: z.string().trim().min(3).max(120),
-    description: z.string().max(2000).nullable(),
-    venue: z.string().trim().min(2).max(120),
-    startsAt: isoDateTime,
-    capacity: z.number().int().min(1).max(100_000),
-    price: z.number().int().min(1).max(1_000_000),
-    currency: z.enum(['EUR']),
-    status: z.enum(['draft', 'published', 'cancelled']),
+    title: field.title,
+    description: field.description,
+    venue: field.venue,
+    startsAt: field.startsAt,
+    capacity: field.capacity,
+    price: field.amount,
+    currency: field.currency,
+    status: field.status,
   })
   .partial()
   .strict()
-  .refine((data) => Object.keys(data).length > 0, {
-    message: 'Le corps doit contenir au moins un champ à modifier',
-  });
+  .refine(notEmpty, NOT_EMPTY);
+
+// v2 (S5) : name remplace title, price devient un objet { amount, currency }
+export const EventCreateV2 = z
+  .object({
+    name: field.title,
+    description: field.description.optional(),
+    venue: field.venue,
+    startsAt: field.startsAt,
+    capacity: field.capacity,
+    price: z.object({ amount: field.amount, currency: field.currency }).strict(),
+    status: field.createStatus.optional(),
+  })
+  .strict();
+
+export const EventPatchV2 = z
+  .object({
+    name: field.title,
+    description: field.description,
+    venue: field.venue,
+    startsAt: field.startsAt,
+    capacity: field.capacity,
+    price: z.object({ amount: field.amount, currency: field.currency }).partial().strict().refine(notEmpty, NOT_EMPTY),
+    status: field.status,
+  })
+  .partial()
+  .strict()
+  .refine(notEmpty, NOT_EMPTY);
 
 // Paramètres de GET /v1/events (S5) : ils arrivent en texte, d'où z.coerce pour limit.
 // Les dates sont normalisées en UTC (comme starts_at en base) ; le curseur est décodé ici,
