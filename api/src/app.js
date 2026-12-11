@@ -21,8 +21,18 @@ const hasNullByte = (v) =>
         ? Object.values(v).some(hasNullByte)
         : false;
 
+// req.path est encore encodé (« %00 ») : c'est la forme décodée qui arrive dans req.params, puis en SQL.
+// Un encodage invalide (« %E0 ») est laissé au routeur, qui le traite lui-même.
+const decodedPath = (path) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 function rejectNullBytes(req, res, next) {
-  if (hasNullByte(req.path)) throw notFound(`Route ${req.method} ${req.path}`);
+  if (hasNullByte(decodedPath(req.path))) throw notFound(`Route ${req.method} ${req.path}`);
   if (hasNullByte(req.query) || hasNullByte(req.body)) {
     throw new Problem(422, 'validation', 'Requête invalide', 'Les caractères nuls (NUL) ne sont pas autorisés', {
       errors: [{ field: '(requête)', message: 'Les caractères nuls (NUL) ne sont pas autorisés' }],

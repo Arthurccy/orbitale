@@ -1,4 +1,6 @@
 // Tests d'intégration HTTP sur base neuve en mémoire (S6).
+// TEST_DATABASE_URL=postgres://… les rejoue sur PostgreSQL (la CI le fait aussi) : certains défauts,
+// comme les octets nuls, n'existent que sur cette base.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +13,7 @@ let server;
 let base;
 
 before(async () => {
-  db = await openDb('sqlite::memory:');
+  db = await openDb(process.env.TEST_DATABASE_URL ?? 'sqlite::memory:');
   server = createApp(db).listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -154,4 +156,19 @@ test('v1 paginée : un seul en-tête Link, avec successor-version et next', asyn
   assert.equal(links.length, 1, 'Postman ne lit que le dernier en-tête Link quand il y en a plusieurs');
   assert.match(links[0][1], /rel="successor-version"/);
   assert.match(links[0][1], /rel="next"/);
+});
+
+test('octet nul dans un identifiant de chemin : 404, jamais 500 (PostgreSQL refuse \\0)', async () => {
+  for (const [method, path] of [
+    ['GET', '/v1/events/%00'],
+    ['GET', '/v2/events/a%00b'],
+    ['DELETE', '/v1/events/%00'],
+    ['GET', '/v1/orders/%00'],
+    ['GET', '/v1/orders/%00/tickets'],
+    ['GET', '/v1/tickets/%00'],
+  ]) {
+    const res = await api(method, path);
+    assert.equal(res.status, 404, `${method} ${path}`);
+    assert.ok(res.headers.get('content-type')?.includes('application/problem+json'));
+  }
 });
