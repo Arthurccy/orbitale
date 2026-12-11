@@ -105,12 +105,13 @@ export function eventsService(db) {
         params.push(`%${escapeLike(q.toLowerCase())}%`);
       }
       // Curseur : uniquement les lignes situées strictement après (startsAt, id) du dernier élément vu,
-      // dans le sens du tri.
+      // dans le sens du tri. Comparaison de lignes (row value), équivalente à
+      // « starts_at > ? OR (starts_at = ? AND id > ?) » mais que SQLite et PostgreSQL résolvent
+      // en allant directement à la position dans l'index (starts_at, id) : voir npm run bench.
       const desc = sort === '-startsAt';
-      const after = desc ? '<' : '>';
       if (cursor) {
-        where.push(`(starts_at ${after} ? OR (starts_at = ? AND id ${after} ?))`);
-        params.push(cursor.startsAt, cursor.startsAt, cursor.id);
+        where.push(`(starts_at, id) ${desc ? '<' : '>'} (?, ?)`);
+        params.push(cursor.startsAt, cursor.id);
       }
       const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
       const order = desc ? 'starts_at DESC, id DESC' : 'starts_at, id';
