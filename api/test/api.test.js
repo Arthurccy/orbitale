@@ -14,7 +14,7 @@ let base;
 
 before(async () => {
   db = await openDb(process.env.TEST_DATABASE_URL ?? 'sqlite::memory:');
-  server = createApp(db).listen(0);
+  server = createApp(db, { logDeprecatedCalls: false }).listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 

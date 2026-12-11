@@ -45,15 +45,24 @@ jobs:
         working-directory: api
         run: npm ci
 
-      - name: Tests d'intégration
+      - name: Tests d'intégration (SQLite en mémoire)
         working-directory: api
         run: npm test
+
+      - name: Tests d'intégration (PostgreSQL)
+        working-directory: api
+        run: npm test
+        env:
+          TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
 
       - name: Démarrer l'API
         working-directory: api
         run: |
           npm start > api.log 2>&1 &
           npx --yes wait-on http://localhost:3000/health --timeout 30000
+
+      - name: Vérifications S3 à S5 sur PostgreSQL (run-all)
+        run: node verif/run-all.mjs s03 s04 s05
 
       - name: Recette Newman
         run: npx --yes newman run postman/orbitale.postman_collection.json --env-var baseUrl=http://localhost:3000
