@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "express": "^5.2.1",
+    "swagger-ui-dist": "^5.36.0",
     "zod": "^4.6.5"
   }
 }
