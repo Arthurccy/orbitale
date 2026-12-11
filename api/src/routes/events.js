@@ -3,26 +3,46 @@ import { Router } from 'express';
 import { validateBody, validateQuery } from '../middleware/validate.js';
 import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
+import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
+import { preconditionRequired } from '../errors.js';
+
+// Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
+const sendEvent = (res, ev, status = 200) => res.status(status).set('ETag', etagOf(ev)).json(toEvent(ev));
 
 export function eventsRouter(events) {
   const r = Router();
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
     const rows = await events.list(req.validQuery);
-    res.json({ data: rows.map(toEvent) });
+    const body = { data: rows.map(toEvent) };
+    // Cache conditionnel sur la page renvoyée (bonus S4).
+    const etag = etagOfPage(body);
+    res.set('ETag', etag);
+    if (noneMatchHits(req.get('If-None-Match'), etag)) return res.status(304).end();
+    res.json(body);
   });
 
   r.get('/:id', async (req, res) => {
-    res.json(toEvent(await events.get(req.params.id)));
+    const ev = await events.get(req.params.id);
+    // Cache conditionnel : le client a déjà la version courante → 304, sans corps.
+    if (noneMatchHits(req.get('If-None-Match'), etagOf(ev))) {
+      return res.status(304).set('ETag', etagOf(ev)).end();
+    }
+    sendEvent(res, ev);
   });
 
   r.post('/', validateBody(EventCreate), async (req, res) => {
     const ev = await events.create(req.body);
-    res.status(201).location(`/v1/events/${ev.id}`).json(toEvent(ev));
+    res.location(`/v1/events/${ev.id}`);
+    sendEvent(res, ev, 201);
   });
 
   r.patch('/:id', validateBody(EventPatch), async (req, res) => {
-    res.json(toEvent(await events.update(req.params.id, req.body)));
+    // Concurrence optimiste : on ne modifie que la version que le client a lue (ETag renvoyé dans If-Match).
+    const ifMatch = req.get('If-Match');
+    if (!ifMatch) throw preconditionRequired();
+    const ev = await events.update(req.params.id, req.body, { expectedVersion: expectedVersion(ifMatch, req.params.id) });
+    sendEvent(res, ev);
   });
 
   r.delete('/:id', async (req, res) => {

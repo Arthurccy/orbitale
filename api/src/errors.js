@@ -1,5 +1,6 @@
 // Erreurs au format RFC 9457 « Problem Details for HTTP APIs » (S1, S3).
 import { DomainError } from './domain/errors.js';
+import { etagOf } from './etag.js';
 
 export const PROBLEM_BASE = 'https://api.orbitale.test/problems/';
 
@@ -23,6 +24,10 @@ export class Problem extends Error {
 // Erreur HTTP « ressource introuvable » (utilisée par la couche HTTP pour une route inconnue).
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
 
+// Requête conditionnelle obligatoire : PATCH d'un événement sans If-Match.
+export const preconditionRequired = () =>
+  new Problem(428, 'precondition-required', 'If-Match requis', 'Lis l\'événement (GET), puis renvoie son ETag dans l\'en-tête If-Match');
+
 // Correspondance erreur métier -> statut HTTP : le SEUL endroit où le métier rencontre HTTP.
 const DOMAIN_TO_HTTP = {
   'not-found': [404, 'Ressource introuvable'],
@@ -33,6 +38,7 @@ const DOMAIN_TO_HTTP = {
   'event-has-orders': [409, 'Événement avec des commandes'],
   'invalid-status-transition': [409, 'Changement de statut interdit'],
   'starts-in-past': [422, 'Date de début passée'],
+  'version-mismatch': [412, 'Version périmée'],
   'order-not-cancellable': [409, 'Commande non annulable'],
 };
 
@@ -42,7 +48,13 @@ function fromDomain(err) {
   const [status, title] = mapping;
   // Une donnée du corps qui contredit une règle métier est signalée champ par champ, comme une 422 de validation.
   const extra = status === 422 && err.field ? { errors: [{ field: err.field, message: err.message }] } : {};
-  return new Problem(status, err.code, title, err.message, extra);
+  const problem = new Problem(status, err.code, title, err.message, extra);
+  // 412 : on renvoie l'ETag courant, pour que le client sache quelle version relire.
+  if (err.code === 'version-mismatch') {
+    problem.extra.currentEtag = etagOf(err.current);
+    problem.withHeader('ETag', etagOf(err.current));
+  }
+  return problem;
 }
 
 // Erreurs levées par Express/body-parser avant nos routes (corps illisible, encodage, URI mal formée).

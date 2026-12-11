@@ -1,6 +1,13 @@
 // Couche service : les règles métier des événements, sans rien savoir d'Express ni de HTTP.
 import { randomUUID } from 'node:crypto';
-import { notFound, capacityBelowSold, eventHasOrders, invalidStatusTransition, startsInPast } from '../domain/errors.js';
+import {
+  notFound,
+  capacityBelowSold,
+  eventHasOrders,
+  invalidStatusTransition,
+  startsInPast,
+  versionMismatch,
+} from '../domain/errors.js';
 
 const now = () => new Date().toISOString();
 const toUtc = (iso) => new Date(iso).toISOString();
@@ -116,9 +123,12 @@ export function eventsService(db) {
 
     // Modification partielle, dans une transaction : l'annulation d'un événement annule aussi
     // ses commandes et ses billets, en tout ou rien.
-    async update(id, patch) {
+    // expectedVersion : version lue par le client (null = n'importe laquelle, cas de « If-Match: * »).
+    async update(id, patch, { expectedVersion = null } = {}) {
       return db.tx(async (tx) => {
         const current = await findEvent(tx, id);
+        const version = expectedVersion ?? current.version;
+        if (current.version !== version) throw versionMismatch(current);
 
         if (patch.status !== undefined) checkTransition(current, patch.status);
         if (patch.startsAt !== undefined && isPast(patch.startsAt)) throw startsInPast();
@@ -136,13 +146,19 @@ export function eventsService(db) {
         sets.push('updated_at = ?', 'version = version + 1');
         params.push(now());
 
-        // La condition « sold <= capacity » est revérifiée par la base, dans la même instruction.
-        const r = await tx.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ? AND sold <= ?`, [
+        // Vérification de la version ET écriture dans la même instruction : si une autre requête
+        // est passée entre-temps, aucune ligne ne correspond. « sold <= capacity » est revérifié aussi.
+        const r = await tx.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ? AND version = ? AND sold <= ?`, [
           ...params,
           id,
+          version,
           patch.capacity ?? current.capacity,
         ]);
-        if (r.changes === 0) throw capacityBelowSold((await findEvent(tx, id)).sold);
+        if (r.changes === 0) {
+          const latest = await findEvent(tx, id);
+          if (latest.version !== version) throw versionMismatch(latest);
+          throw capacityBelowSold(latest.sold);
+        }
 
         // Annulation de l'événement : ses commandes et ses billets encore valides sont annulés.
         if (patch.status === 'cancelled' && current.status !== 'cancelled') {

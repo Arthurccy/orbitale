@@ -42,3 +42,16 @@ CREATE TABLE IF NOT EXISTS tickets (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tickets_order ON tickets (order_id);
+
+-- Idempotence (S4) : réponse mémorisée par clé Idempotency-Key, pour rejouer une création sans doublon.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key          TEXT NOT NULL,
+  scope        TEXT NOT NULL,              -- périmètre de la clé : e-mail de l'acheteur (l'utilisateur à partir de S7)
+  request_hash TEXT NOT NULL,              -- empreinte SHA-256 de la requête (méthode, chemin, corps)
+  status       INTEGER,                    -- statut HTTP de la réponse mémorisée
+  headers      TEXT,                       -- en-têtes à rejouer (JSON)
+  body         TEXT,                       -- corps de la réponse (JSON)
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL,
+  PRIMARY KEY (scope, key)
+);

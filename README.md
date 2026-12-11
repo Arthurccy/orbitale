@@ -23,13 +23,17 @@ orbitale/
 │   ├── src/db/             #   Accès aux données : SQL paramétré, transactions, schema.sql
 │   ├── src/schemas.js      #   Schémas Zod, reflet du contrat OpenAPI
 │   ├── src/errors.js       #   Problem (RFC 9457) et gestionnaire d'erreurs central
-│   └── scripts/            #   Bonus : test de concurrence (10 commandes pour 3 places)
-├── verif/                  # Scripts de vérification fournis (verif_s03.mjs)
+│   ├── src/etag.js         #   ETag et requêtes conditionnelles (S4)
+│   ├── src/middleware/     #   Validation, Idempotency-Key (S4)
+│   └── scripts/            #   Bonus : concurrence (S3) et même clé d'idempotence en parallèle (S4)
+├── verif/                  # Scripts de vérification fournis (verif_s03.mjs, verif_s04.mjs)
 └── docs/
     ├── notes_s1.md         # Livrable S1 : Réponses détaillées au TP guidé (HTTP, Cache, Erreurs, Richardson)
     ├── ressources.md       # Livrable S1 : Modèle de ressources, relations (Mermaid), endpoints & choix de design
     ├── mock.png            # Livrable S2 : Capture d'écran des tests d'exécution contre le mock Prism
-    └── notes_s3.md         # Livrable S3 : Choix du 409 pour la suppression, autres choix, bonus
+    ├── notes_s3.md         # Livrable S3 : Choix du 409 pour la suppression, autres choix, bonus
+    ├── notes_s4.md         # Livrable S4 : 422 ou 409 pour une clé réutilisée, choix et limites
+    └── scenarios.http      # Livrable S4 : une requête rejouable par comportement (REST Client)
 ```
 
 ---
@@ -73,6 +77,16 @@ orbitale/
   - **Bonus** : annulation `PATCH /v1/orders/{orderId}` qui libère les places, et test de concurrence (10 commandes simultanées pour 3 places → 3 × `201`, 7 × `409`).
 - [📝 `docs/notes_s3.md`](docs/notes_s3.md) : choix du `409` pour la suppression d'un événement vendu, alternatives écartées, résultat du test de concurrence.
 
+### Séance 4 — Robustesse HTTP
+- [🧱 `api/`](api/) : **11/11** à `verif/verif_s04.mjs`, toujours **17/17** à `verif/verif_s03.mjs`.
+  - **ETag et cache conditionnel** : `ETag: "ev-<id>-v<version>"` sur `GET`, `POST` et `PATCH` d'un événement, `304` sans corps sur `If-None-Match`.
+  - **Concurrence optimiste** : `PATCH` exige `If-Match` (`428` sinon), `412` avec l'ETag courant si la version est périmée, version vérifiée dans l'`UPDATE` lui-même.
+  - **Idempotence** : `Idempotency-Key` sur `POST /v1/orders` (table `idempotency_keys`) : rejeu à l'identique avec `Idempotent-Replayed: true`, `422` si la clé sert à une autre commande, `400` si elle est mal formée.
+  - **Annulation idempotente** : annuler une commande déjà annulée renvoie `200` sans rien changer.
+  - **Bonus** : `409` si la même clé est encore en cours (`npm run idempotence`), expiration des clés après 24 h avec nettoyage, ETag faible et `304` sur la liste des événements.
+- [🧪 `docs/scenarios.http`](docs/scenarios.http) : 24 requêtes rejouables, une par comportement.
+- [📝 `docs/notes_s4.md`](docs/notes_s4.md) : pourquoi `422` et pas `409` pour une clé réutilisée, choix et limites.
+
 ---
 
 ## 🚀 Guide d'Exécution & Vérification
@@ -87,7 +101,9 @@ npm run dev            # API sur http://localhost:3000, base SQLite ./orbitale.d
 Dans un second terminal, depuis la racine du dépôt :
 ```bash
 node verif/verif_s03.mjs          # attendu : 17 réussi(s), 0 échec(s)
-cd api && npm run concurrence     # bonus : 10 commandes simultanées pour 3 places
+node verif/verif_s04.mjs          # attendu : 11 réussi(s), 0 échec(s)
+cd api && npm run concurrence     # bonus S3 : 10 commandes simultanées pour 3 places
+npm run idempotence               # bonus S4 : 5 requêtes simultanées avec la même Idempotency-Key (n'a pas besoin de l'API démarrée)
 ```
 Après une modification de `api/src/db/schema.sql`, supprimer `api/orbitale.db` (et `orbitale.db-wal`, `orbitale.db-shm` s'ils existent) pour repartir d'une base neuve.
 

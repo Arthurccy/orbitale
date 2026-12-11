@@ -1,7 +1,7 @@
 {
   "name": "orbitale-api",
-  "version": "0.3.0",
-  "description": "API Orbitale - projet de départ de la séance 3",
+  "version": "0.4.0",
+  "description": "API Orbitale - séances 3 et 4",
   "type": "module",
   "private": true,
   "engines": {
@@ -11,7 +11,9 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "verif": "node ../verif/verif_s03.mjs",
-    "concurrence": "node scripts/concurrence.mjs"
+    "verif:s04": "node ../verif/verif_s04.mjs",
+    "concurrence": "node scripts/concurrence.mjs",
+    "idempotence": "node scripts/idempotence.mjs"
   },
   "dependencies": {
     "express": "^5.2.1",
