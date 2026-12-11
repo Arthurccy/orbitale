@@ -1,7 +1,7 @@
 {
   "name": "orbitale-api",
-  "version": "0.3.0",
-  "description": "API Orbitale - projet de départ de la séance 3",
+  "version": "0.4.0",
+  "description": "API Orbitale - séances 3 et 4",
   "type": "module",
   "private": true,
   "engines": {
