@@ -10,6 +10,7 @@ import { ordersRouter } from './routes/orders.js';
 export function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
+  app.set('etag', false); // nos ETag sont calculés à partir de la version (src/etag.js)
 
   app.use(requireJson); // 415 si le corps n'est pas annoncé en JSON
   app.use(express.json({ limit: '100kb' })); // 400 si le JSON est mal formé (voir errors.js)

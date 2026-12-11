@@ -3,6 +3,10 @@ import { Router } from 'express';
 import { validateBody, validateQuery } from '../middleware/validate.js';
 import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
+import { etagOf, noneMatchHits } from '../etag.js';
+
+// Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
+const sendEvent = (res, ev, status = 200) => res.status(status).set('ETag', etagOf(ev)).json(toEvent(ev));
 
 export function eventsRouter(events) {
   const r = Router();
@@ -13,16 +17,22 @@ export function eventsRouter(events) {
   });
 
   r.get('/:id', async (req, res) => {
-    res.json(toEvent(await events.get(req.params.id)));
+    const ev = await events.get(req.params.id);
+    // Cache conditionnel : le client a déjà la version courante → 304, sans corps.
+    if (noneMatchHits(req.get('If-None-Match'), etagOf(ev))) {
+      return res.status(304).set('ETag', etagOf(ev)).end();
+    }
+    sendEvent(res, ev);
   });
 
   r.post('/', validateBody(EventCreate), async (req, res) => {
     const ev = await events.create(req.body);
-    res.status(201).location(`/v1/events/${ev.id}`).json(toEvent(ev));
+    res.location(`/v1/events/${ev.id}`);
+    sendEvent(res, ev, 201);
   });
 
   r.patch('/:id', validateBody(EventPatch), async (req, res) => {
-    res.json(toEvent(await events.update(req.params.id, req.body)));
+    sendEvent(res, await events.update(req.params.id, req.body));
   });
 
   r.delete('/:id', async (req, res) => {
