@@ -31,6 +31,7 @@ orbitale/
     ├── notes_s1.md         # Livrable S1 : Réponses détaillées au TP guidé (HTTP, Cache, Erreurs, Richardson)
     ├── ressources.md       # Livrable S1 : Modèle de ressources, relations (Mermaid), endpoints & choix de design
     ├── mock.png            # Livrable S2 : Capture d'écran des tests d'exécution contre le mock Prism
+    ├── swagger.png         # Livrable S2 : Le contrat affiché dans Swagger UI (servi par l'API sur /docs)
     ├── notes_s3.md         # Livrable S3 : Choix du 409 pour la suppression, autres choix, bonus
     ├── notes_s4.md         # Livrable S4 : 422 ou 409 pour une clé réutilisée, choix et limites
     └── scenarios.http      # Livrable S4 : une requête rejouable par comportement (REST Client)
@@ -67,6 +68,7 @@ orbitale/
   - **Règle bonus `orbitale-param-id`** : Impose que tout paramètre de chemin se termine par `Id` (`eventId`, `orderId`, `ticketId`).
 - [🖼️ `docs/mock.png`](docs/mock.png) :
   - Capture attestant de la simulation du serveur mock Prism sur les cas `200 OK`, `201 Created` (avec `Location`), `422 Unprocessable Entity` (rejet strict) et `404 Not Found`.
+- [📖 Swagger UI](#4-lire-la-documentation-swagger-ui) (étape 5) : l'API sert la documentation interactive sur **`/docs`**, construite à partir du contrat `openapi.yaml` du dépôt (servi tel quel sur `/openapi.yaml`). Les opérations sont regroupées par tag et chaque schéma d'erreur est consultable ([`docs/swagger.png`](docs/swagger.png)). `npm run verif:docs` le vérifie.
 
 ### Séance 3 — CRUD en couches et validation
 - [🧱 `api/`](api/) : la vraie API, **17/17** au script `verif/verif_s03.mjs`.
@@ -149,6 +151,22 @@ curl -i -X PATCH http://localhost:4010/v1/orders/a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4
 # 6. Événement complet à la commande (409 Conflict)
 curl -i -X POST -H "Prefer: code=409" http://localhost:4010/v1/orders   -H "Content-Type: application/json"   -d '{"eventId":"6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23","quantity":2,"buyerEmail":"alice@example.com"}'
 ```
+
+### 4. Lire la documentation (Swagger UI)
+Trois façons d'afficher le contrat, au choix :
+
+1. **Servie par l'API** (recommandé, rien à installer) : démarrer l'API (`cd api && npm run dev`), puis ouvrir **http://localhost:3000/docs**. Le contrat brut est sur http://localhost:3000/openapi.yaml. Le bouton « Try it out » envoie les requêtes à l'API locale (serveur `http://localhost:3000`) ; choisir `http://localhost:4010` dans la liste « Servers » pour viser le mock Prism.
+   ```bash
+   cd api && npm run verif:docs   # vérifie /docs, /openapi.yaml, les tags et les erreurs en $ref
+   ```
+2. **Avec Docker** (commande du support, section 6) :
+   ```bash
+   docker run --rm -p 8080:8080 -e SWAGGER_JSON=/spec/openapi.yaml -v "${PWD}":/spec swaggerapi/swagger-ui
+   # puis http://localhost:8080
+   ```
+3. **Dans VS Code** : extension « OpenAPI (Swagger) Editor », puis ouvrir `openapi.yaml` et lancer l'aperçu.
+
+Swagger UI est servi en local (paquet `swagger-ui-dist`, sans CDN) et le validateur en ligne de Swagger est désactivé : le contrat ne quitte jamais la machine.
 
 ---
 
