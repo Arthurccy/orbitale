@@ -13,6 +13,7 @@
     "verif": "node ../verif/verif_s03.mjs",
     "verif:s04": "node ../verif/verif_s04.mjs",
     "verif:docs": "node scripts/docs.mjs",
+    "verif:all": "node ../verif/run-all.mjs s03 s04 s05",
     "concurrence": "node scripts/concurrence.mjs",
     "idempotence": "node scripts/idempotence.mjs"
   },
