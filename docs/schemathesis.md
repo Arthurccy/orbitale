@@ -5,6 +5,7 @@ Commande exécutée :
 ```bash
 st run openapi.yaml --url http://localhost:3000 \
   --max-examples 50 \
+  --phases examples,fuzzing,stateful \
   --exclude-path /v1/scans \
   --exclude-checks positive_data_acceptance,missing_required_header,unsupported_method
 ```
@@ -30,6 +31,6 @@ st run openapi.yaml --url http://localhost:3000 \
 3. **`--exclude-path /v1/scans`** :
    - Les routes `/v1/scans` figurent déjà dans le contrat Design-First (`openapi.yaml`), mais leur implémentation n'est prévue que dans une séance ultérieure (elles renvoient donc `404` à ce stade).
 
-4. **`unsupported_method` (méthode expérimentale `QUERY`)** :
+4. **`unsupported_method` et `--phases examples,fuzzing,stateful` (méthode expérimentale `QUERY`)** :
    - Les méthodes HTTP standards non prévues (`TRACE`, `PUT`, etc.) renvoient bien `405 Method Not Allowed` avec l'en-tête `Allow`.
-   - En revanche, Schemathesis v4 envoie également la méthode expérimentale `QUERY`, que le parseur HTTP natif de Node.js (`llhttp`) rejette avec `400 Bad Request` avant même d'atteindre Express. Ce comportement du runtime Node.js justifie l'exclusion de `unsupported_method`.
+   - En revanche, Schemathesis v4 (notamment dans sa phase `coverage`) envoie la méthode expérimentale `QUERY` (avec ou sans corps), que le parseur HTTP natif de Node.js (`llhttp`) rejette en `400` ou par fermeture de connexion avant même d'atteindre Express. C'est pourquoi `unsupported_method` est exclu et la phase `coverage` désactivée.
