@@ -24,6 +24,9 @@ const canonical = (v) =>
 const fingerprint = (req) =>
   createHash('sha256').update(`${req.method} ${req.baseUrl}${req.path}\n${canonical(req.body)}`).digest('hex');
 
+const keyInProgress = () =>
+  new Problem(409, 'idempotency-key-in-progress', 'Requête déjà en cours', 'Une requête avec cette clé est en cours de traitement : réessaie dans un instant');
+
 // À placer APRÈS la validation du corps : l'empreinte porte sur le corps normalisé,
 // et la recherche de la clé a lieu AVANT l'appel au service (sinon le rejeu recréerait des billets).
 export function idempotency(db, { scopeOf }) {
@@ -34,30 +37,65 @@ export function idempotency(db, { scopeOf }) {
 
     const scope = scopeOf(req);
     const hash = fingerprint(req);
-    const stored = await db.get('SELECT * FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]);
+    const now = new Date();
+
+    // Lecture et réservation de la clé dans une même transaction : deux requêtes simultanées
+    // avec la même clé ne peuvent pas la réserver toutes les deux.
+    const stored = await db.tx(async (tx) => {
+      let row = await tx.get('SELECT * FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]);
+      if (row && row.expires_at <= now.toISOString()) {
+        await tx.run('DELETE FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]); // clé expirée : oubliée
+        row = undefined;
+      }
+      if (!row) {
+        // Réservation : statut NULL tant que la première requête n'a pas répondu.
+        await tx.run(
+          'INSERT INTO idempotency_keys (key, scope, request_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+          [key, scope, hash, now.toISOString(), new Date(now.getTime() + TTL_MS).toISOString()],
+        );
+      }
+      return row;
+    });
 
     if (stored) {
       if (stored.request_hash !== hash) throw keyReused();
+      if (stored.status === null) throw keyInProgress().withHeader('Retry-After', '1');
       // Rejeu : même statut, mêmes en-têtes (Location), même corps.
       res.status(stored.status).set(JSON.parse(stored.headers)).set('Idempotent-Replayed', 'true');
       return res.type('application/json').send(stored.body);
     }
 
-    // Première fois : on laisse la route répondre, et on mémorise la réponse si elle a réussi.
+    // Clé réservée : on laisse la route répondre, puis on mémorise la réponse si elle a réussi.
+    // Un échec n'est pas mémorisé : la réservation est libérée et le client peut réessayer.
+    let settled = false;
+    const release = () => db.tx((tx) => tx.run('DELETE FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]));
+    res.on('close', () => {
+      if (!settled) release().catch(() => {}); // connexion coupée avant la réponse
+    });
+
     const send = res.json.bind(res);
     res.json = (body) => {
-      if (res.statusCode >= 400) return send(body); // un échec n'est pas mémorisé : le client peut réessayer
+      settled = true;
       const headers = res.get('Location') ? { Location: res.get('Location') } : {};
-      const ts = new Date();
-      db.tx((tx) =>
-        tx.run(
-          `INSERT INTO idempotency_keys (key, scope, request_hash, status, headers, body, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [key, scope, hash, res.statusCode, JSON.stringify(headers), JSON.stringify(body), ts.toISOString(), new Date(ts.getTime() + TTL_MS).toISOString()],
-        ),
-      ).then(() => send(body), next);
+      const save =
+        res.statusCode >= 400
+          ? release()
+          : db.tx((tx) =>
+              tx.run('UPDATE idempotency_keys SET status = ?, headers = ?, body = ? WHERE scope = ? AND key = ?', [
+                res.statusCode,
+                JSON.stringify(headers),
+                JSON.stringify(body),
+                scope,
+                key,
+              ]),
+            );
+      save.then(() => send(body), next);
       return res;
     };
     next();
   };
 }
+
+// Nettoyage des clés expirées (24 h, comme Stripe) : appelé au démarrage puis toutes les heures.
+export const purgeExpiredKeys = (db) =>
+  db.tx((tx) => tx.run('DELETE FROM idempotency_keys WHERE expires_at <= ?', [new Date().toISOString()]));

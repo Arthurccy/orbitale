@@ -12,7 +12,8 @@
     "dev": "node --watch src/server.js",
     "verif": "node ../verif/verif_s03.mjs",
     "verif:s04": "node ../verif/verif_s04.mjs",
-    "concurrence": "node scripts/concurrence.mjs"
+    "concurrence": "node scripts/concurrence.mjs",
+    "idempotence": "node scripts/idempotence.mjs"
   },
   "dependencies": {
     "express": "^5.2.1",
