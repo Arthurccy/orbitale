@@ -7,6 +7,7 @@ import { eventsService } from './services/events.js';
 import { ordersService } from './services/orders.js';
 import { eventsRouter } from './routes/events.js';
 import { ordersRouter } from './routes/orders.js';
+import { docsRouter } from './docs.js';
 
 export function createApp(db) {
   const app = express();
@@ -17,6 +18,7 @@ export function createApp(db) {
   app.use(express.json({ limit: '100kb' })); // 400 si le JSON est mal formé (voir errors.js)
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
+  app.use(docsRouter()); // Swagger UI sur /docs, contrat sur /openapi.yaml
   app.use('/v1/events', eventsRouter(eventsService(db)));
   // Périmètre d'une clé d'idempotence : l'acheteur (l'utilisateur connecté à partir de S7).
   const idempotent = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
