@@ -24,9 +24,9 @@ export function toEvent(ev) {
   };
 }
 
-// Liste blanche : champ du contrat -> colonne en base.
+// Correspondance champ API -> colonne SQL autorisée pour le PATCH (liste blanche).
 // Le SQL du PATCH n'est construit QU'À PARTIR de cette table, jamais à partir des clés reçues.
-const COLONNES = {
+const PATCH_COLUMNS = {
   title: 'title',
   description: 'description',
   venue: 'venue',
@@ -128,7 +128,7 @@ export function eventsService(db) {
 
         const sets = [];
         const params = [];
-        for (const [champ, colonne] of Object.entries(COLONNES)) {
+        for (const [champ, colonne] of Object.entries(PATCH_COLUMNS)) {
           if (patch[champ] === undefined) continue;
           sets.push(`${colonne} = ?`);
           params.push(NORMALISE[champ] ? NORMALISE[champ](patch[champ]) : patch[champ]);

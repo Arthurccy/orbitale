@@ -37,7 +37,7 @@ export function toOrder(o, tickets) {
   };
 }
 
-const TICKETS_OF_ORDER = 'SELECT * FROM tickets WHERE order_id = ? ORDER BY code';
+const SELECT_ORDER_TICKETS = 'SELECT * FROM tickets WHERE order_id = ? ORDER BY code';
 
 export function ordersService(db) {
   const service = {
@@ -80,14 +80,14 @@ export function ordersService(db) {
         }
 
         const order = await tx.get('SELECT * FROM orders WHERE id = ?', [orderId]);
-        return { order, tickets: await tx.all(TICKETS_OF_ORDER, [orderId]) };
+        return { order, tickets: await tx.all(SELECT_ORDER_TICKETS, [orderId]) };
       });
     },
 
     async get(id) {
       const order = await db.get('SELECT * FROM orders WHERE id = ?', [id]);
       if (!order) throw notFound('Commande');
-      return { order, tickets: await db.all(TICKETS_OF_ORDER, [id]) };
+      return { order, tickets: await db.all(SELECT_ORDER_TICKETS, [id]) };
     },
 
     // Annulation : la commande et ses billets passent à « cancelled » et les places sont rendues.
@@ -118,7 +118,7 @@ export function ordersService(db) {
 
         return {
           order: await tx.get('SELECT * FROM orders WHERE id = ?', [id]),
-          tickets: await tx.all(TICKETS_OF_ORDER, [id]),
+          tickets: await tx.all(SELECT_ORDER_TICKETS, [id]),
         };
       });
     },
