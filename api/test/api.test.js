@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { openDb } from '../src/db/index.js';
 import { createApp } from '../src/app.js';
 
@@ -129,4 +130,28 @@ test('la création d\'une commande renvoie bien ses billets', async () => {
     assert.ok(typeof ticket.code === 'string' && ticket.code.length > 0);
     assert.equal(ticket.status, 'valid');
   }
+});
+
+// Régressions trouvées en revue S6 : chaque bug corrigé commence par le test qui le reproduit.
+
+// En-têtes bruts (fetch fusionne les en-têtes répétés, ce que ne font pas tous les clients).
+function rawHeaders(path) {
+  return new Promise((resolve, reject) => {
+    http.get(`${base}${path}`, (res) => {
+      res.resume();
+      const headers = [];
+      for (let i = 0; i < res.rawHeaders.length; i += 2) headers.push([res.rawHeaders[i].toLowerCase(), res.rawHeaders[i + 1]]);
+      resolve(headers);
+    }).on('error', reject);
+  });
+}
+
+test('v1 paginée : un seul en-tête Link, avec successor-version et next', async () => {
+  await api('POST', '/v1/events', eventPayload());
+  await api('POST', '/v1/events', eventPayload());
+
+  const links = (await rawHeaders('/v1/events?limit=1')).filter(([name]) => name === 'link');
+  assert.equal(links.length, 1, 'Postman ne lit que le dernier en-tête Link quand il y en a plusieurs');
+  assert.match(links[0][1], /rel="successor-version"/);
+  assert.match(links[0][1], /rel="next"/);
 });

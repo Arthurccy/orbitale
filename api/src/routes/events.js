@@ -9,6 +9,7 @@ import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
 import { preconditionRequired, notAcceptable, methodNotAllowed } from '../errors.js';
 import { toXml } from '../xml.js';
 import { encodeCursor } from '../cursor.js';
+import { addLink } from '../link.js';
 import { toV2, fromV2, project } from '../v2.js';
 
 // Ce qui distingue une version : schémas d'entrée, représentation de sortie, traduction de l'entrée.
@@ -42,7 +43,7 @@ export function eventsRouter(events, version = 1) {
     if (nextCursor) {
       const next = new URL(req.originalUrl, 'http://orbitale');
       next.searchParams.set('cursor', nextCursor);
-      res.append('Link', `<${next.pathname}${next.search}>; rel="next"`);
+      addLink(res, `<${next.pathname}${next.search}>; rel="next"`);
     }
     // Cache conditionnel sur la page renvoyée (bonus S4).
     const etag = etagOfPage(body);
