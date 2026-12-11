@@ -13,7 +13,13 @@ const invalidKey = () =>
   new Problem(400, 'invalid-idempotency-key', 'Idempotency-Key invalide', 'La clé doit faire 8 à 64 caractères parmi A-Z, a-z, 0-9, « - » et « _ »');
 
 const keyReused = () =>
-  new Problem(422, 'idempotency-key-reused', 'Idempotency-Key déjà utilisée', 'Cette clé a déjà servi pour une autre requête : génère une nouvelle clé pour une nouvelle commande');
+  new Problem(
+    422,
+    'idempotency-key-reused',
+    'Idempotency-Key déjà utilisée',
+    'Cette clé a déjà servi pour une autre requête : génère une nouvelle clé pour une nouvelle commande',
+    { errors: [{ field: 'Idempotency-Key', message: 'Cette clé a déjà servi pour une autre requête' }] },
+  );
 
 // JSON canonique (clés triées) : deux corps identiques à l'ordre des champs près ont la même empreinte.
 const canonical = (v) =>
