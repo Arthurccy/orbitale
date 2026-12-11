@@ -8,6 +8,7 @@ import { ordersService } from './services/orders.js';
 import { eventsRouter } from './routes/events.js';
 import { ordersRouter } from './routes/orders.js';
 import { docsRouter } from './docs.js';
+import { deprecated } from './middleware/deprecation.js';
 
 export function createApp(db) {
   const app = express();
@@ -21,7 +22,13 @@ export function createApp(db) {
   app.use(docsRouter()); // Swagger UI sur /docs, contrat sur /openapi.yaml
   // v1 et v2 : mêmes services (même logique, même base), deux représentations (S5).
   const events = eventsService(db);
-  app.use('/v1/events', eventsRouter(events, 1));
+  // La v1 des événements est dépréciée depuis le 11/12/2026 et sera retirée le 30/06/2027.
+  const v1Deprecation = deprecated({
+    since: new Date('2026-12-11T00:00:00Z'),
+    sunset: new Date('2027-06-30T00:00:00Z'),
+    successor: '/v2/events',
+  });
+  app.use('/v1/events', v1Deprecation, eventsRouter(events, 1));
   app.use('/v2/events', eventsRouter(events, 2));
   // Périmètre d'une clé d'idempotence : l'acheteur (l'utilisateur connecté à partir de S7).
   const idempotent = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
