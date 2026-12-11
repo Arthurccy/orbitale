@@ -1,24 +1,34 @@
 // Couche routes : traduit HTTP <-> appels de service. Aucune règle métier ici.
+// Une seule fabrique pour toutes les versions (S5) : la version ne change que la validation des
+// entrées et la représentation des sorties ; les services, donc les règles métier, sont les mêmes.
 import { Router } from 'express';
 import { validateBody, validateQuery } from '../middleware/validate.js';
-import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
+import { EventCreate, EventPatch, EventCreateV2, EventPatchV2, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
 import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
 import { preconditionRequired, notAcceptable } from '../errors.js';
 import { toXml } from '../xml.js';
 import { encodeCursor } from '../cursor.js';
+import { toV2, fromV2 } from '../v2.js';
 
-// Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
-const sendEvent = (res, ev, status = 200) => res.status(status).set('ETag', etagOf(ev)).json(toEvent(ev));
+// Ce qui distingue une version : schémas d'entrée, représentation de sortie, traduction de l'entrée.
+const VERSIONS = {
+  1: { create: EventCreate, patch: EventPatch, present: toEvent, fromInput: (body) => body },
+  2: { create: EventCreateV2, patch: EventPatchV2, present: toV2, fromInput: fromV2 },
+};
 
-export function eventsRouter(events) {
+export function eventsRouter(events, version = 1) {
+  const { create, patch, present, fromInput } = VERSIONS[version];
   const r = Router();
+
+  // Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
+  const sendEvent = (res, ev, status = 200) => res.status(status).set('ETag', etagOf(ev)).json(present(ev));
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
     const { limit } = req.validQuery;
     const { items, hasMore } = await events.list(req.validQuery);
     const nextCursor = hasMore ? encodeCursor(items.at(-1)) : null;
-    const body = { data: items.map(toEvent), page: { limit, nextCursor } };
+    const body = { data: items.map(present), page: { limit, nextCursor } };
     // Lien vers la page suivante (RFC 8288) : mêmes paramètres, avec le nouveau curseur.
     if (nextCursor) {
       const next = new URL(req.originalUrl, 'http://orbitale');
@@ -44,25 +54,25 @@ export function eventsRouter(events) {
       write();
     };
     res.format({
-      'application/json': () => send('json', () => res.json(toEvent(ev))),
-      'application/xml': () => send('xml', () => res.type('application/xml').send(toXml('event', toEvent(ev)))),
+      'application/json': () => send('json', () => res.json(present(ev))),
+      'application/xml': () => send('xml', () => res.type('application/xml').send(toXml('event', present(ev)))),
       default: () => {
         throw notAcceptable();
       },
     });
   });
 
-  r.post('/', validateBody(EventCreate), async (req, res) => {
-    const ev = await events.create(req.body);
-    res.location(`/v1/events/${ev.id}`);
+  r.post('/', validateBody(create), async (req, res) => {
+    const ev = await events.create(fromInput(req.body));
+    res.location(`/v${version}/events/${ev.id}`);
     sendEvent(res, ev, 201);
   });
 
-  r.patch('/:id', validateBody(EventPatch), async (req, res) => {
+  r.patch('/:id', validateBody(patch), async (req, res) => {
     // Concurrence optimiste : on ne modifie que la version que le client a lue (ETag renvoyé dans If-Match).
     const ifMatch = req.get('If-Match');
     if (!ifMatch) throw preconditionRequired();
-    const ev = await events.update(req.params.id, req.body, { expectedVersion: expectedVersion(ifMatch, req.params.id) });
+    const ev = await events.update(req.params.id, fromInput(req.body), { expectedVersion: expectedVersion(ifMatch, req.params.id) });
     sendEvent(res, ev);
   });
 

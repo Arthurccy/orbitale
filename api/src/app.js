@@ -19,7 +19,10 @@ export function createApp(db) {
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
   app.use(docsRouter()); // Swagger UI sur /docs, contrat sur /openapi.yaml
-  app.use('/v1/events', eventsRouter(eventsService(db)));
+  // v1 et v2 : mêmes services (même logique, même base), deux représentations (S5).
+  const events = eventsService(db);
+  app.use('/v1/events', eventsRouter(events, 1));
+  app.use('/v2/events', eventsRouter(events, 2));
   // Périmètre d'une clé d'idempotence : l'acheteur (l'utilisateur connecté à partir de S7).
   const idempotent = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
   app.use('/v1', ordersRouter(ordersService(db), { idempotent }));
