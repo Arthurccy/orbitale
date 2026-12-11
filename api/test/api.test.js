@@ -1,7 +1,10 @@
 // Tests d'intégration HTTP sur base neuve en mémoire (S6).
+// TEST_DATABASE_URL=postgres://… les rejoue sur PostgreSQL (la CI le fait aussi) : certains défauts,
+// comme les octets nuls, n'existent que sur cette base.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { openDb } from '../src/db/index.js';
 import { createApp } from '../src/app.js';
 
@@ -10,8 +13,8 @@ let server;
 let base;
 
 before(async () => {
-  db = await openDb('sqlite::memory:');
-  server = createApp(db).listen(0);
+  db = await openDb(process.env.TEST_DATABASE_URL ?? 'sqlite::memory:');
+  server = createApp(db, { logDeprecatedCalls: false }).listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
@@ -128,5 +131,44 @@ test('la création d\'une commande renvoie bien ses billets', async () => {
     assert.ok(ticket.id);
     assert.ok(typeof ticket.code === 'string' && ticket.code.length > 0);
     assert.equal(ticket.status, 'valid');
+  }
+});
+
+// Régressions trouvées en revue S6 : chaque bug corrigé commence par le test qui le reproduit.
+
+// En-têtes bruts (fetch fusionne les en-têtes répétés, ce que ne font pas tous les clients).
+function rawHeaders(path) {
+  return new Promise((resolve, reject) => {
+    http.get(`${base}${path}`, (res) => {
+      res.resume();
+      const headers = [];
+      for (let i = 0; i < res.rawHeaders.length; i += 2) headers.push([res.rawHeaders[i].toLowerCase(), res.rawHeaders[i + 1]]);
+      resolve(headers);
+    }).on('error', reject);
+  });
+}
+
+test('v1 paginée : un seul en-tête Link, avec successor-version et next', async () => {
+  await api('POST', '/v1/events', eventPayload());
+  await api('POST', '/v1/events', eventPayload());
+
+  const links = (await rawHeaders('/v1/events?limit=1')).filter(([name]) => name === 'link');
+  assert.equal(links.length, 1, 'Postman ne lit que le dernier en-tête Link quand il y en a plusieurs');
+  assert.match(links[0][1], /rel="successor-version"/);
+  assert.match(links[0][1], /rel="next"/);
+});
+
+test('octet nul dans un identifiant de chemin : 404, jamais 500 (PostgreSQL refuse \\0)', async () => {
+  for (const [method, path] of [
+    ['GET', '/v1/events/%00'],
+    ['GET', '/v2/events/a%00b'],
+    ['DELETE', '/v1/events/%00'],
+    ['GET', '/v1/orders/%00'],
+    ['GET', '/v1/orders/%00/tickets'],
+    ['GET', '/v1/tickets/%00'],
+  ]) {
+    const res = await api(method, path);
+    assert.equal(res.status, 404, `${method} ${path}`);
+    assert.ok(res.headers.get('content-type')?.includes('application/problem+json'));
   }
 });

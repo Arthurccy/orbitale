@@ -21,8 +21,18 @@ const hasNullByte = (v) =>
         ? Object.values(v).some(hasNullByte)
         : false;
 
+// req.path est encore encodé (« %00 ») : c'est la forme décodée qui arrive dans req.params, puis en SQL.
+// Un encodage invalide (« %E0 ») est laissé au routeur, qui le traite lui-même.
+const decodedPath = (path) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 function rejectNullBytes(req, res, next) {
-  if (hasNullByte(req.path)) throw notFound(`Route ${req.method} ${req.path}`);
+  if (hasNullByte(decodedPath(req.path))) throw notFound(`Route ${req.method} ${req.path}`);
   if (hasNullByte(req.query) || hasNullByte(req.body)) {
     throw new Problem(422, 'validation', 'Requête invalide', 'Les caractères nuls (NUL) ne sont pas autorisés', {
       errors: [{ field: '(requête)', message: 'Les caractères nuls (NUL) ne sont pas autorisés' }],
@@ -31,7 +41,8 @@ function rejectNullBytes(req, res, next) {
   next();
 }
 
-export function createApp(db) {
+// logDeprecatedCalls : journal des appels à la v1 (bonus S5), coupé par les tests pour garder leur sortie lisible.
+export function createApp(db, { logDeprecatedCalls = true } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('etag', false); // nos ETag sont calculés à partir de la version (src/etag.js)
@@ -50,7 +61,8 @@ export function createApp(db) {
     sunset: new Date('2027-06-30T00:00:00Z'),
     successor: '/v2/events',
   });
-  app.use('/v1/events', v1Deprecation, usageLog('v1'), eventsRouter(events, 1));
+  const v1Log = logDeprecatedCalls ? [usageLog('v1')] : [];
+  app.use('/v1/events', v1Deprecation, ...v1Log, eventsRouter(events, 1));
   app.use('/v2/events', eventsRouter(events, 2));
   // Périmètre d'une clé d'idempotence : l'acheteur (l'utilisateur connecté à partir de S7).
   const idempotent = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });

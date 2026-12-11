@@ -13,7 +13,9 @@ Orbitale est une plateforme de billetterie d'événements et de spectacles conç
 
 ```text
 orbitale/
+├── .github/workflows/ci.yml # Livrable S6 : CI (Spectral, tests SQLite + PostgreSQL, run-all, Newman, Schemathesis)
 ├── .spectral.yaml          # Règles de gouvernance d'API & règle maison "orbitale-pas-de-verbe"
+├── docker-compose.yml      # S6 : PostgreSQL 16 + Adminer (http://localhost:8081)
 ├── openapi.yaml            # Contrat d'API standardisé OpenAPI 3.1.0 (source de vérité), v1 dépréciée + v2 (S5)
 ├── openapi-v1.0.yaml       # Livrable S5 : le contrat v1 tel que publié avant la S5, figé (base de comparaison oasdiff)
 ├── README.md               # Documentation générale du projet
@@ -28,7 +30,9 @@ orbitale/
 │   ├── src/cursor.js       #   Curseur opaque de pagination (S5)
 │   ├── src/v2.js, xml.js   #   Représentation v2 et sérialisation XML (S5)
 │   ├── src/middleware/     #   Validation, Idempotency-Key (S4), dépréciation et journal de la v1 (S5)
+│   ├── test/api.test.js    #   Livrable S6 : tests d'intégration HTTP (node:test), base neuve à chaque exécution
 │   └── scripts/            #   Bonus : concurrence (S3), même clé d'idempotence (S4), mesure offset/curseur (S5)
+├── postman/                # Livrable S6 : collection de recette, exécutée par Newman
 ├── verif/                  # Scripts de vérification fournis (verif_s03/04/05.mjs, run-all.mjs)
 └── docs/
     ├── notes_s1.md         # Livrable S1 : Réponses détaillées au TP guidé (HTTP, Cache, Erreurs, Richardson)
@@ -39,6 +43,7 @@ orbitale/
     ├── notes_s4.md         # Livrable S4 : 422 ou 409 pour une clé réutilisée, choix et limites
     ├── notes_s5.md         # Livrable S5 : offset ou curseur, compatible ou cassant, quand éteindre la v1
     ├── oasdiff.txt         # Livrable S5 : changements cassants entre openapi-v1.0.yaml et openapi.yaml, commentés
+    ├── schemathesis.md     # Livrable S6 : chaque échec Schemathesis analysé (corrigé, contrat corrigé ou faux positif)
     └── scenarios.http      # Livrables S4 et S5 : une requête rejouable par comportement (REST Client)
 ```
 
@@ -105,6 +110,20 @@ orbitale/
 - [📜 `openapi-v1.0.yaml`](openapi-v1.0.yaml) (figé) et [`openapi.yaml`](openapi.yaml) (v2.0.0) ; [📄 `docs/oasdiff.txt`](docs/oasdiff.txt) : le rapport `oasdiff breaking` commenté.
 - [🧪 `docs/scenarios.http`](docs/scenarios.http) : requêtes 25 à 44 pour la S5.
 - [📝 `docs/notes_s5.md`](docs/notes_s5.md) : offset ou curseur (avec la mesure), compatible ou cassant, quand éteindre la v1.
+
+### Séance 6 — Tests et intégration continue
+- [⚙️ Pipeline GitHub Actions](https://github.com/Mazakushi/orbitale/actions/workflows/ci.yml) ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) : à chaque push sur `main` et chaque pull request, sur une machine neuve avec un vrai PostgreSQL 16 :
+  1. lint Spectral du contrat ;
+  2. tests d'intégration sur SQLite en mémoire, puis sur PostgreSQL ;
+  3. `run-all.mjs s03 s04 s05` (40/40) contre l'API démarrée sur PostgreSQL ;
+  4. recette Newman ;
+  5. Schemathesis, avec les quatre phases (examples, coverage, fuzzing, stateful).
+- **PostgreSQL** : l'adaptateur `api/src/db/index.js` choisit la base selon `DATABASE_URL` (`?` converti en `$1, $2…`, transaction sur une connexion dédiée). Même résultat aux vérifications que sur SQLite.
+- [🧪 `api/test/api.test.js`](api/test/api.test.js) : 8 tests d'intégration en moins de 2 s, sans serveur lancé à côté :
+  - les 6 demandés : création puis lecture, champ inconnu en `422`, `If-Match` périmé en `412`, pas de survente avec 6 commandes simultanées pour 3 places, rejeu `Idempotency-Key` sans doublon, la commande renvoie ses billets ;
+  - 2 régressions trouvées en revue : un seul en-tête `Link`, octet nul dans le chemin en `404` et non `500`.
+- [📮 `postman/orbitale.postman_collection.json`](postman/orbitale.postman_collection.json) : la recette fournie, plus la lecture d'un événement en v2 et la dépréciation de la v1 (9 requêtes, 11 assertions).
+- [📝 `docs/schemathesis.md`](docs/schemathesis.md) : défauts trouvés et corrigés (`405` + `Allow`, octets nuls, `errors` dans la `422` d'idempotence, projection v2), faux positifs justifiés (`428`, curseur, `/v1/scans` pas encore implémenté).
 
 ---
 
@@ -186,6 +205,26 @@ Trois façons d'afficher le contrat, au choix :
 3. **Dans VS Code** : extension « OpenAPI (Swagger) Editor », puis ouvrir `openapi.yaml` et lancer l'aperçu.
 
 Swagger UI est servi en local (paquet `swagger-ui-dist`, sans CDN) et le validateur en ligne de Swagger est désactivé : le contrat ne quitte jamais la machine.
+
+### 5. Tests, PostgreSQL et recette (S6)
+```bash
+cd api && npm test                # 8 tests d'intégration, base SQLite neuve en mémoire, aucun serveur à lancer
+```
+Sur PostgreSQL (Docker), depuis la racine du dépôt :
+```bash
+docker compose up -d              # PostgreSQL + Adminer (http://localhost:8081, serveur postgres, orbitale / orbitale)
+cd api
+TEST_DATABASE_URL=postgres://orbitale:orbitale@localhost:5432/orbitale npm test
+DATABASE_URL=postgres://orbitale:orbitale@localhost:5432/orbitale npm start
+```
+Puis, l'API démarrée, depuis la racine du dépôt :
+```bash
+node verif/run-all.mjs s03 s04 s05                                   # attendu : 40/40
+npx --yes newman run postman/orbitale.postman_collection.json --env-var baseUrl=http://localhost:3000
+pip install schemathesis
+st run openapi.yaml --url http://localhost:3000 --max-examples 50 --exclude-path /v1/scans --exclude-checks positive_data_acceptance,missing_required_header
+```
+Si le port 5432 est déjà pris par un PostgreSQL installé sur le poste, changer le port publié dans `docker-compose.yml` (par exemple `"55432:5432"`) et dans l'URL.
 
 ---
 
