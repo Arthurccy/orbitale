@@ -4,10 +4,11 @@ import { validateBody } from '../middleware/validate.js';
 import { OrderCreate, OrderPatch } from '../schemas.js';
 import { toOrder, toTicket } from '../services/orders.js';
 
-export function ordersRouter(orders) {
+// idempotent : middleware Idempotency-Key (src/middleware/idempotency.js)
+export function ordersRouter(orders, { idempotent }) {
   const r = Router();
 
-  r.post('/orders', validateBody(OrderCreate), async (req, res) => {
+  r.post('/orders', validateBody(OrderCreate), idempotent, async (req, res) => {
     const { order, tickets } = await orders.create(req.body);
     res.status(201).location(`/v1/orders/${order.id}`).json(toOrder(order, tickets));
   });

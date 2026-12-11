@@ -2,6 +2,7 @@
 import express from 'express';
 import { problemHandler, notFound } from './errors.js';
 import { requireJson } from './middleware/validate.js';
+import { idempotency } from './middleware/idempotency.js';
 import { eventsService } from './services/events.js';
 import { ordersService } from './services/orders.js';
 import { eventsRouter } from './routes/events.js';
@@ -17,7 +18,9 @@ export function createApp(db) {
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
   app.use('/v1/events', eventsRouter(eventsService(db)));
-  app.use('/v1', ordersRouter(ordersService(db)));
+  // Périmètre d'une clé d'idempotence : l'acheteur (l'utilisateur connecté à partir de S7).
+  const idempotent = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
+  app.use('/v1', ordersRouter(ordersService(db), { idempotent }));
 
   // Toute route inconnue → 404 au format Problem Details
   app.use((req, res) => {
