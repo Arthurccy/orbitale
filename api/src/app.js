@@ -9,6 +9,7 @@ import { eventsRouter } from './routes/events.js';
 import { ordersRouter } from './routes/orders.js';
 import { docsRouter } from './docs.js';
 import { deprecated } from './middleware/deprecation.js';
+import { usageLog } from './middleware/usage-log.js';
 
 export function createApp(db) {
   const app = express();
@@ -28,7 +29,7 @@ export function createApp(db) {
     sunset: new Date('2027-06-30T00:00:00Z'),
     successor: '/v2/events',
   });
-  app.use('/v1/events', v1Deprecation, eventsRouter(events, 1));
+  app.use('/v1/events', v1Deprecation, usageLog('v1'), eventsRouter(events, 1));
   app.use('/v2/events', eventsRouter(events, 2));
   // Périmètre d'une clé d'idempotence : l'acheteur (l'utilisateur connecté à partir de S7).
   const idempotent = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
