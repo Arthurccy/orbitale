@@ -81,8 +81,7 @@ export const EventPatchV2 = z
 // un curseur illisible donne donc un 422 comme n'importe quel paramètre invalide.
 const toUtc = (iso) => new Date(iso).toISOString();
 
-export const EventListQuery = z
-  .object({
+const listShape = {
     limit: z.coerce.number().int().min(1).max(100).default(20),
     cursor: z
       .string()
@@ -100,9 +99,21 @@ export const EventListQuery = z
     to: isoDateTime.transform(toUtc).optional(),
     q: z.string().trim().min(1).max(60).optional(),
     sort: z.enum(['startsAt', '-startsAt']).default('startsAt'),
-  })
-  .strict()
-  .refine((p) => !p.from || !p.to || p.from <= p.to, { message: 'from doit précéder to', path: ['to'] });
+};
+const FROM_BEFORE_TO = [(p) => !p.from || !p.to || p.from <= p.to, { message: 'from doit précéder to', path: ['to'] }];
+
+export const EventListQuery = z.object(listShape).strict().refine(...FROM_BEFORE_TO);
+
+// Projection v2 (bonus S5) : fields=name,startsAt → le client choisit les champs reçus (id toujours inclus).
+export const V2_FIELDS = ['id', 'name', 'description', 'venue', 'startsAt', 'capacity', 'remaining', 'price', 'status', 'createdAt', 'updatedAt'];
+const fields = z
+  .string()
+  .max(200)
+  .transform((text) => text.split(',').map((f) => f.trim()))
+  .pipe(z.array(z.enum(V2_FIELDS, { message: `Champs disponibles : ${V2_FIELDS.join(', ')}` })).min(1));
+
+export const EventListQueryV2 = z.object({ ...listShape, fields: fields.optional() }).strict().refine(...FROM_BEFORE_TO);
+export const EventQueryV2 = z.object({ fields: fields.optional() }).strict();
 
 export const OrderCreate = z
   .object({

@@ -318,6 +318,7 @@ paths:
         - $ref: '#/components/parameters/To'
         - $ref: '#/components/parameters/Q'
         - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Fields'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -404,6 +405,7 @@ paths:
       summary: Lire un événement (v2)
       description: JSON ou XML selon Accept (406 sinon), 304 sur If-None-Match.
       parameters:
+        - $ref: '#/components/parameters/Fields'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -424,6 +426,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '406':
           $ref: '#/components/responses/NotAcceptable'
+        '422':
+          $ref: '#/components/responses/Validation'
 
     patch:
       tags: [Événements v2]
@@ -897,6 +901,14 @@ components:
         type: string
         enum: [startsAt, -startsAt]
         default: startsAt
+    Fields:
+      name: fields
+      in: query
+      description: "Projection (v2) : champs à renvoyer, séparés par des virgules ; id est toujours inclus, un champ inconnu donne 422"
+      schema:
+        type: string
+        maxLength: 200
+        example: name,startsAt
     IfNoneMatch:
       name: If-None-Match
       in: header
