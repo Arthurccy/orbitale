@@ -5,6 +5,7 @@ Commande exécutée :
 ```bash
 st run openapi.yaml --url http://localhost:3000 \
   --max-examples 50 \
+  --exclude-path /v1/scans \
   --exclude-checks positive_data_acceptance,missing_required_header
 ```
 
@@ -24,3 +25,6 @@ st run openapi.yaml --url http://localhost:3000 \
 2. **`positive_data_acceptance` (curseur synthétique)** :
    - Schemathesis génère des chaînes respectant le format `cursor` du schéma OpenAPI (ex. chaîne alphanumérique aléatoire) et s'attend à un succès (`2xx`).
    - Un curseur est un jeton opaque produit par le serveur : un curseur inventé par le client est légitimement rejeté en **`422 Unprocessable Content`**. C'est pourquoi `positive_data_acceptance` est exclu.
+
+3. **`--exclude-path /v1/scans`** :
+   - Les routes `/v1/scans` figurent déjà dans le contrat Design-First (`openapi.yaml`), mais leur implémentation n'est prévue que dans une séance ultérieure (elles renvoient donc `404` à ce stade).
