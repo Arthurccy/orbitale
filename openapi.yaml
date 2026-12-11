@@ -91,6 +91,8 @@ paths:
           $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -150,6 +152,8 @@ paths:
                 updatedAt: '2026-11-20T11:00:00.000Z'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -206,6 +210,8 @@ paths:
           $ref: '#/components/responses/NotModified'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '406':
           $ref: '#/components/responses/NotAcceptable'
 
@@ -268,6 +274,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '409':
           $ref: '#/components/responses/Conflict'
         '412':
@@ -300,6 +308,8 @@ paths:
               $ref: '#/components/headers/Sunset'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '409':
           $ref: '#/components/responses/Conflict'
 
@@ -354,6 +364,8 @@ paths:
           $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '422':
           $ref: '#/components/responses/Validation'
 
@@ -391,6 +403,8 @@ paths:
                 $ref: '#/components/schemas/EventV2'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -424,6 +438,8 @@ paths:
           $ref: '#/components/responses/NotModified'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '406':
           $ref: '#/components/responses/NotAcceptable'
         '422':
@@ -460,6 +476,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '409':
           $ref: '#/components/responses/Conflict'
         '412':
@@ -481,6 +499,8 @@ paths:
           description: Événement supprimé
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '409':
           $ref: '#/components/responses/Conflict'
 
@@ -557,6 +577,8 @@ paths:
                 createdAt: '2026-11-20T11:20:00.000Z'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '409':
           $ref: '#/components/responses/Conflict'
         '415':
@@ -601,6 +623,8 @@ paths:
                 createdAt: '2026-11-20T11:20:00.000Z'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
 
     patch:
       tags: [Commandes]
@@ -650,6 +674,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
         '409':
           $ref: '#/components/responses/Conflict'
         '415':
@@ -692,6 +718,8 @@ paths:
                     createdAt: '2026-11-20T11:20:00.000Z'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
 
   /v1/tickets/{ticketId}:
     parameters:
@@ -721,6 +749,8 @@ paths:
                 createdAt: '2026-11-20T11:20:00.000Z'
         '404':
           $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
 
   /v1/scans:
     get:
@@ -951,6 +981,11 @@ components:
       schema:
         type: string
         example: /v1/scans/8b9c0d1e-2f3a-4b5c-6d7e-8f9a0b1c2d3e
+    Allow:
+      description: Méthodes acceptées par la ressource (RFC 9110)
+      schema:
+        type: string
+        example: GET, POST
     EventLocationV2:
       description: URI de l'événement créé (v2)
       schema:
@@ -998,6 +1033,22 @@ components:
         enum: ['true']
 
   responses:
+    MethodNotAllowed:
+      description: Méthode non prévue sur cette ressource (RFC 9110) ; l'en-tête Allow liste les méthodes acceptées
+      headers:
+        Allow:
+          $ref: '#/components/headers/Allow'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.orbitale.test/problems/method-not-allowed
+            title: Méthode non autorisée
+            status: 405
+            detail: 'Méthodes autorisées : GET, POST'
+            instance: /v1/events
+
     NotAcceptable:
       description: Aucun des formats acceptés (Accept) n'est disponible ; formats servis application/json et application/xml (RFC 9457)
       content:
