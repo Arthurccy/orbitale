@@ -24,6 +24,7 @@ const PAGE = `<!doctype html>
       dom_id: '#swagger-ui',
       deepLinking: true,
       docExpansion: 'list',
+      validatorUrl: null, // pas de validateur en ligne : le contrat n'est jamais envoyé à un service externe
       presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
       layout: 'StandaloneLayout',
     });
