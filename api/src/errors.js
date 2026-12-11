@@ -24,6 +24,10 @@ export class Problem extends Error {
 // Erreur HTTP « ressource introuvable » (utilisée par la couche HTTP pour une route inconnue).
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
 
+// Négociation de contenu : aucun des formats acceptés par le client (Accept) n'est disponible.
+export const notAcceptable = () =>
+  new Problem(406, 'not-acceptable', 'Format non disponible', 'Formats disponibles : application/json, application/xml');
+
 // Requête conditionnelle obligatoire : PATCH d'un événement sans If-Match.
 export const preconditionRequired = () =>
   new Problem(428, 'precondition-required', 'If-Match requis', 'Lis l\'événement (GET), puis renvoie son ETag dans l\'en-tête If-Match');

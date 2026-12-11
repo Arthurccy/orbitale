@@ -1,0 +1,46 @@
+# Rapport oasdiff : changements cassants entre le contrat v1 publié et le contrat actuel
+# Commande : docker run --rm -v "$PWD":/specs tufin/oasdiff breaking /specs/openapi-v1.0.yaml /specs/openapi.yaml
+# openapi-v1.0.yaml = le contrat tel qu'il était à la fin de la S4, figé ; openapi.yaml = v2.0.0 (S5).
+#
+# Commentaire (Victor HABERT, Arthur COURCHAY) :
+#
+# 1. venue : minLength 1 / maxLength 120 (les deux « error »). Changement du contrat seulement :
+#    l'API refusait déjà ces valeurs depuis la S4 (EventListQuery : z.string().min(1).max(120)),
+#    mais openapi-v1.0.yaml ne le disait pas. Aucun client ne voit de différence ; le contrat
+#    décrit maintenant ce que fait le serveur. C'était un écart contrat/code, corrigé ici.
+#
+# 2. page et per_page retirés (les deux « warning »). Seul vrai changement de comportement :
+#    ces paramètres donnent désormais 422 au lieu d'être acceptés. Assumé : la séance remplace
+#    la pagination par offset par le curseur (limit, cursor), et un 422 explicite vaut mieux
+#    qu'une pagination silencieusement fausse. Dans un vrai projet, on les aurait d'abord
+#    acceptés en les signalant comme dépréciés, ou retirés seulement en v2.
+#
+# 3. Ce qu'oasdiff ne signale pas, parce que c'est compatible : la v2 (/v2/events) est purement
+#    additive, les nouveaux paramètres (limit, cursor, from, to, q, sort) sont optionnels,
+#    XML est un format en plus (JSON reste le défaut), et les opérations v1 sont marquées
+#    deprecated: true avec Deprecation et Sunset : annoncées, pas retirées.
+#
+# Sortie brute d'oasdiff :
+
+4 changes: 2 error, 2 warning, 0 info
+error	[request-parameter-max-length-set] at /specs/openapi.yaml
+	in API GET /v1/events
+		for the `query` request parameter `venue`, the maxLength was set to `120`
+		Setting a bound rejects values the previous contract accepted, unless your clients are known to stay within the new limit.
+
+error	[request-parameter-min-length-set] at /specs/openapi.yaml
+	in API GET /v1/events
+		for the `query` request parameter `venue`, the minLength was set to `1`
+		Setting a bound rejects values the previous contract accepted, unless your clients are known to stay within the new limit.
+
+warning	[request-parameter-removed] at /specs/openapi-v1.0.yaml
+	in API GET /v1/events
+		deleted the `query` request parameter `page`
+		This is a warning because some clients may return an error when receiving an unexpected parameter. It is recommended to deprecate the parameter first.
+
+warning	[request-parameter-removed] at /specs/openapi-v1.0.yaml
+	in API GET /v1/events
+		deleted the `query` request parameter `per_page`
+		This is a warning because some clients may return an error when receiving an unexpected parameter. It is recommended to deprecate the parameter first.
+
+

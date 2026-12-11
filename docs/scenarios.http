@@ -1,7 +1,8 @@
 # Scénarios rejouables de la séance 4
 # À ouvrir dans VS Code avec l'extension « REST Client » (humao.rest-client) : clique sur « Send Request ».
 # Les réponses nommées (# @name) sont réutilisables dans les requêtes suivantes.
-# Les requêtes 1 à 7 sont celles de l'énoncé ; 8 à 24 couvrent chaque autre comportement de la séance 4.
+# Séance 4 : les requêtes 1 à 7 sont celles de l'énoncé ; 8 à 24 couvrent chaque autre comportement.
+# Séance 5 : les requêtes 25 à 44 couvrent la pagination, les filtres, les formats et la v2.
 # La clé d'idempotence est dérivée de l'événement créé en 1 : le fichier se rejoue autant de fois qu'on veut.
 
 @api = http://localhost:3000
@@ -158,12 +159,103 @@ GET {{api}}/v1/events/{{creation.response.body.id}}
 
 ### 23. Lire une page de la liste : repère l'ETag faible W/"events-…"
 # @name liste
-GET {{api}}/v1/events?per_page=5
+GET {{api}}/v1/events?limit=5
 
 ### 24. Relire la même page avec If-None-Match → 304
-GET {{api}}/v1/events?per_page=5
+GET {{api}}/v1/events?limit=5
 If-None-Match: {{liste.response.headers.ETag}}
 
 # Bonus « même clé en même temps » (409 idempotency-key-in-progress) : non rejouable ici, les requêtes
 # partent l'une après l'autre. Le script api/scripts/idempotence.mjs le démontre (npm run idempotence).
+
+# ═══ Séance 5 : collections et versioning ═══════════════════════════════════
+
+# ─── Pagination par curseur ──────────────────────────────────────────────────
+
+### 25. Première page de 2 : repère page.nextCursor et l'en-tête Link rel="next"
+# @name page1
+GET {{api}}/v1/events?limit=2
+
+### 26. Page suivante : le curseur est renvoyé tel quel (aucun élément de la page 1)
+GET {{api}}/v1/events?limit=2&cursor={{page1.response.body.$.page.nextCursor}}
+
+### 27. Taille de page déraisonnable → 422 (taille bornée à 100)
+GET {{api}}/v1/events?limit=1000
+
+### 28. Curseur fabriqué par le client → 422 (le curseur est opaque)
+GET {{api}}/v1/events?cursor=pas-un-curseur
+
+### 29. Ancien paramètre de pagination par offset → 422 (remplacé par limit et cursor)
+GET {{api}}/v1/events?page=2
+
+# ─── Filtres et tri ──────────────────────────────────────────────────────────
+
+### 30. Filtre exact + tri décroissant
+GET {{api}}/v1/events?status=published&sort=-startsAt&limit=5
+
+### 31. Intervalle de dates (from et to inclus, normalisés en UTC)
+GET {{api}}/v1/events?from=2030-01-01T00:00:00Z&to=2030-12-31T23:59:59Z
+
+### 32. from postérieur à to → 422
+GET {{api}}/v1/events?from=2031-01-01T00:00:00Z&to=2030-01-01T00:00:00Z
+
+### 33. Recherche insensible à la casse dans le titre
+GET {{api}}/v1/events?q=CONCERT
+
+### 34. Recherche « 100% » : le % est un caractère ordinaire, pas un joker (aucun résultat attendu ici)
+GET {{api}}/v1/events?q=100%25
+
+# ─── Négociation de contenu ──────────────────────────────────────────────────
+
+### 35. Accept: application/xml → <event>…</event>, ETag propre au XML, Vary: Accept
+GET {{api}}/v1/events/{{creation.response.body.id}}
+Accept: application/xml
+
+### 36. Accept: image/png → 406 problem+json
+GET {{api}}/v1/events/{{creation.response.body.id}}
+Accept: image/png
+
+# ─── v2 et dépréciation de la v1 ─────────────────────────────────────────────
+
+### 37. La v1 annonce sa fin : Deprecation, Sunset, Link rel="successor-version"
+GET {{api}}/v1/events?limit=1
+
+### 38. Le même événement en v2 : name, price { amount, currency }, plus de title
+GET {{api}}/v2/events/{{creation.response.body.id}}
+
+### 39. La v2 n'est pas dépréciée (ni Deprecation ni Sunset)
+GET {{api}}/v2/events?limit=1
+
+### 40. Créer en v2 → 201, Location /v2/events/{id}
+# @name creationV2
+POST {{api}}/v2/events
+Content-Type: application/json
+
+{
+  "name": "Concert créé en v2",
+  "venue": "La Cigale, Paris",
+  "startsAt": "2030-06-01T20:00:00Z",
+  "capacity": 50,
+  "price": { "amount": 1800, "currency": "EUR" },
+  "status": "published"
+}
+
+### 41. L'événement créé en v2 est lisible en v1 : title = name, price = 1800
+GET {{api}}/v1/events/{{creationV2.response.body.id}}
+
+### 42. La v2 refuse l'ancien format (title, price nombre) → 422
+POST {{api}}/v2/events
+Content-Type: application/json
+
+{ "title": "Ancien format", "venue": "La Cigale, Paris", "startsAt": "2030-06-01T20:00:00Z", "capacity": 50, "price": 1800 }
+
+### 43. Modifier en v2 (If-Match obligatoire, comme en v1) → 200, nouvel ETag
+PATCH {{api}}/v2/events/{{creationV2.response.body.id}}
+Content-Type: application/json
+If-Match: {{creationV2.response.headers.ETag}}
+
+{ "name": "Concert renommé en v2", "price": { "amount": 2000 } }
+
+### 44. Relu en v1 : la modification v2 est visible (title et price)
+GET {{api}}/v1/events/{{creationV2.response.body.id}}
 

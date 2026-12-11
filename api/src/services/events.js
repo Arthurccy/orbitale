@@ -12,6 +12,8 @@ import {
 const now = () => new Date().toISOString();
 const toUtc = (iso) => new Date(iso).toISOString();
 const isPast = (iso) => new Date(iso) <= new Date();
+// Recherche LIKE : % et _ sont des jokers SQL, et \ notre caractère d'échappement ; on les neutralise.
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
 
 // Représentation exposée par l'API (contrat) ≠ ligne en base (snake_case, colonnes internes)
 export function toEvent(ev) {
@@ -73,7 +75,10 @@ const findEvent = async (db, id) => {
 
 export function eventsService(db) {
   return {
-    async list({ status, venue, page = 1, per_page: perPage = 20 } = {}) {
+    // Une page de la liste, triée par (starts_at, id) : tri total, deux événements à la même heure
+    // sont départagés par leur identifiant. On lit limit + 1 lignes pour savoir s'il reste une page.
+    // sort = '-startsAt' : ordre décroissant, et la condition du curseur s'inverse (« strictement avant »).
+    async list({ status, venue, from, to, q, sort = 'startsAt', limit = 20, cursor } = {}) {
       // Filtres optionnels : fragments SQL fixes, valeurs toujours passées en paramètres.
       const where = [];
       const params = [];
@@ -85,12 +90,33 @@ export function eventsService(db) {
         where.push('venue = ?');
         params.push(venue);
       }
+      // from / to : dates déjà normalisées en UTC par la validation, comparables à starts_at.
+      if (from) {
+        where.push('starts_at >= ?');
+        params.push(from);
+      }
+      if (to) {
+        where.push('starts_at <= ?');
+        params.push(to);
+      }
+      // Recherche insensible à la casse dans le titre (LOWER des deux côtés : SQLite et PostgreSQL).
+      if (q) {
+        where.push("LOWER(title) LIKE ? ESCAPE '\\'");
+        params.push(`%${escapeLike(q.toLowerCase())}%`);
+      }
+      // Curseur : uniquement les lignes situées strictement après (startsAt, id) du dernier élément vu,
+      // dans le sens du tri. Comparaison de lignes (row value), équivalente à
+      // « starts_at > ? OR (starts_at = ? AND id > ?) » mais que SQLite et PostgreSQL résolvent
+      // en allant directement à la position dans l'index (starts_at, id) : voir npm run bench.
+      const desc = sort === '-startsAt';
+      if (cursor) {
+        where.push(`(starts_at, id) ${desc ? '<' : '>'} (?, ?)`);
+        params.push(cursor.startsAt, cursor.id);
+      }
       const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-      return db.all(`SELECT * FROM events ${clause} ORDER BY starts_at, id LIMIT ? OFFSET ?`, [
-        ...params,
-        perPage,
-        (page - 1) * perPage,
-      ]);
+      const order = desc ? 'starts_at DESC, id DESC' : 'starts_at, id';
+      const rows = await db.all(`SELECT * FROM events ${clause} ORDER BY ${order} LIMIT ?`, [...params, limit + 1]);
+      return { items: rows.slice(0, limit), hasMore: rows.length > limit };
     },
 
     async get(id) {
