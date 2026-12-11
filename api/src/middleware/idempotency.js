@@ -6,6 +6,8 @@ import { Problem } from '../errors.js';
 // 8 à 64 caractères : lettres, chiffres, « - » et « _ » (un UUID convient).
 const KEY_FORMAT = /^[A-Za-z0-9_-]{8,64}$/;
 const TTL_MS = 24 * 60 * 60 * 1000;
+// Réservation jamais terminée (serveur arrêté en pleine requête) : considérée abandonnée après 30 s.
+const STALE_MS = 30 * 1000;
 
 const invalidKey = () =>
   new Problem(400, 'invalid-idempotency-key', 'Idempotency-Key invalide', 'La clé doit faire 8 à 64 caractères parmi A-Z, a-z, 0-9, « - » et « _ »');
@@ -43,8 +45,10 @@ export function idempotency(db, { scopeOf }) {
     // avec la même clé ne peuvent pas la réserver toutes les deux.
     const stored = await db.tx(async (tx) => {
       let row = await tx.get('SELECT * FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]);
-      if (row && row.expires_at <= now.toISOString()) {
-        await tx.run('DELETE FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]); // clé expirée : oubliée
+      const expired = row && row.expires_at <= now.toISOString();
+      const abandoned = row && row.status === null && row.created_at <= new Date(now.getTime() - STALE_MS).toISOString();
+      if (expired || abandoned) {
+        await tx.run('DELETE FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]); // clé oubliée
         row = undefined;
       }
       if (!row) {
@@ -67,15 +71,12 @@ export function idempotency(db, { scopeOf }) {
 
     // Clé réservée : on laisse la route répondre, puis on mémorise la réponse si elle a réussi.
     // Un échec n'est pas mémorisé : la réservation est libérée et le client peut réessayer.
-    let settled = false;
+    // Si le client se déconnecte en cours de route, la commande est quand même créée et mémorisée :
+    // c'est justement elle que son prochain essai doit retrouver.
     const release = () => db.tx((tx) => tx.run('DELETE FROM idempotency_keys WHERE scope = ? AND key = ?', [scope, key]));
-    res.on('close', () => {
-      if (!settled) release().catch(() => {}); // connexion coupée avant la réponse
-    });
 
     const send = res.json.bind(res);
     res.json = (body) => {
-      settled = true;
       const headers = res.get('Location') ? { Location: res.get('Location') } : {};
       const save =
         res.statusCode >= 400
