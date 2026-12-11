@@ -53,7 +53,8 @@ export function ordersService(db) {
 
         // 2. Réservation : la base vérifie ET écrit en une seule instruction.
         //    Deux commandes simultanées ne peuvent pas obtenir la dernière place.
-        const reserved = await tx.run('UPDATE events SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity', [
+        //    Le nombre de places restantes fait partie de la représentation : la version (donc l'ETag) change.
+        const reserved = await tx.run('UPDATE events SET sold = sold + ?, version = version + 1 WHERE id = ? AND sold + ? <= capacity', [
           quantity,
           eventId,
           quantity,
@@ -114,7 +115,7 @@ export function ordersService(db) {
           throw orderNotCancellable('Cette commande est déjà annulée');
         }
         await tx.run("UPDATE tickets SET status = 'cancelled' WHERE order_id = ?", [id]);
-        await tx.run('UPDATE events SET sold = sold - ? WHERE id = ?', [order.quantity, order.event_id]);
+        await tx.run('UPDATE events SET sold = sold - ?, version = version + 1 WHERE id = ?', [order.quantity, order.event_id]);
 
         return {
           order: await tx.get('SELECT * FROM orders WHERE id = ?', [id]),

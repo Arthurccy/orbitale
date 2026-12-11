@@ -13,3 +13,16 @@ export function noneMatchHits(header, etag) {
   const tags = parseList(header);
   return tags.includes('*') || tags.some((t) => t.replace(/^W\//, '') === etag);
 }
+
+// If-Match (comparaison forte) : version de l'événement que le client a lue.
+//   null -> « * » (n'importe quelle version existante)
+//   0    -> aucun ETag reconnu pour cet événement : il ne peut pas correspondre (412)
+export function expectedVersion(header, id) {
+  const tags = parseList(header);
+  if (tags.includes('*')) return null;
+  for (const t of tags) {
+    const m = /^"ev-(.+)-v(\d+)"$/.exec(t);
+    if (m && m[1] === id) return Number(m[2]);
+  }
+  return 0;
+}

@@ -3,11 +3,12 @@
 // qui choisit le statut HTTP et la représentation RFC 9457 correspondants.
 
 export class DomainError extends Error {
-  constructor(code, message, { field } = {}) {
+  constructor(code, message, { field, current } = {}) {
     super(message);
     this.name = 'DomainError';
     this.code = code;
     this.field = field;
+    this.current = current; // état courant de la ressource, quand le client doit le connaître
   }
 }
 
@@ -37,6 +38,10 @@ export const eventHasOrders = () =>
 
 export const invalidStatusTransition = (from, to, why = '') =>
   new DomainError('invalid-status-transition', `Passage du statut « ${from} » à « ${to} » interdit${why ? ` : ${why}` : ''}`);
+
+// Concurrence optimiste : le client a lu une version qui n'est plus la version courante.
+export const versionMismatch = (current) =>
+  new DomainError('version-mismatch', 'L\'événement a été modifié entre-temps : relis-le, puis renvoie ta modification', { current });
 
 export const startsInPast = () =>
   new DomainError('starts-in-past', 'La date de début doit être dans le futur', { field: 'startsAt' });
