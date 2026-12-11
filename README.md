@@ -14,7 +14,8 @@ Orbitale est une plateforme de billetterie d'événements et de spectacles conç
 ```text
 orbitale/
 ├── .spectral.yaml          # Règles de gouvernance d'API & règle maison "orbitale-pas-de-verbe"
-├── openapi.yaml            # Contrat d'API standardisé OpenAPI 3.1.0 (source de vérité)
+├── openapi.yaml            # Contrat d'API standardisé OpenAPI 3.1.0 (source de vérité), v1 dépréciée + v2 (S5)
+├── openapi-v1.0.yaml       # Livrable S5 : le contrat v1 tel que publié avant la S5, figé (base de comparaison oasdiff)
 ├── README.md               # Documentation générale du projet
 ├── api/                    # Livrable S3 : API Node.js (Express + SQLite) en trois couches
 │   ├── src/routes/         #   HTTP : validation, appel du service, statut et représentation
@@ -24,9 +25,11 @@ orbitale/
 │   ├── src/schemas.js      #   Schémas Zod, reflet du contrat OpenAPI
 │   ├── src/errors.js       #   Problem (RFC 9457) et gestionnaire d'erreurs central
 │   ├── src/etag.js         #   ETag et requêtes conditionnelles (S4)
-│   ├── src/middleware/     #   Validation, Idempotency-Key (S4)
-│   └── scripts/            #   Bonus : concurrence (S3) et même clé d'idempotence en parallèle (S4)
-├── verif/                  # Scripts de vérification fournis (verif_s03.mjs, verif_s04.mjs)
+│   ├── src/cursor.js       #   Curseur opaque de pagination (S5)
+│   ├── src/v2.js, xml.js   #   Représentation v2 et sérialisation XML (S5)
+│   ├── src/middleware/     #   Validation, Idempotency-Key (S4), dépréciation et journal de la v1 (S5)
+│   └── scripts/            #   Bonus : concurrence (S3), même clé d'idempotence (S4), mesure offset/curseur (S5)
+├── verif/                  # Scripts de vérification fournis (verif_s03/04/05.mjs, run-all.mjs)
 └── docs/
     ├── notes_s1.md         # Livrable S1 : Réponses détaillées au TP guidé (HTTP, Cache, Erreurs, Richardson)
     ├── ressources.md       # Livrable S1 : Modèle de ressources, relations (Mermaid), endpoints & choix de design
@@ -34,7 +37,9 @@ orbitale/
     ├── swagger.png         # Livrable S2 : Le contrat affiché dans Swagger UI (servi par l'API sur /docs)
     ├── notes_s3.md         # Livrable S3 : Choix du 409 pour la suppression, autres choix, bonus
     ├── notes_s4.md         # Livrable S4 : 422 ou 409 pour une clé réutilisée, choix et limites
-    └── scenarios.http      # Livrable S4 : une requête rejouable par comportement (REST Client)
+    ├── notes_s5.md         # Livrable S5 : offset ou curseur, compatible ou cassant, quand éteindre la v1
+    ├── oasdiff.txt         # Livrable S5 : changements cassants entre openapi-v1.0.yaml et openapi.yaml, commentés
+    └── scenarios.http      # Livrables S4 et S5 : une requête rejouable par comportement (REST Client)
 ```
 
 ---
@@ -89,6 +94,18 @@ orbitale/
 - [🧪 `docs/scenarios.http`](docs/scenarios.http) : 24 requêtes rejouables, une par comportement.
 - [📝 `docs/notes_s4.md`](docs/notes_s4.md) : pourquoi `422` et pas `409` pour une clé réutilisée, choix et limites.
 
+### Séance 5 — Collections et versioning
+- [🧱 `api/`](api/) : **40/40** à `node verif/run-all.mjs s03 s04 s05` (17 + 11 + 12).
+  - **Pagination par curseur** : `GET /v1/events?limit=20&cursor=…` → `{ data, page: { limit, nextCursor } }` et `Link: <…>; rel="next"`. Le curseur est opaque, le tri est total (`startsAt` puis `id`) et la taille est bornée (`422` au-delà de 100). `page` et `per_page` sont retirés.
+  - **Filtres et tri** : `status`, `venue`, `from`/`to` (ISO 8601, normalisés en UTC), `q` (recherche insensible à la casse, `%` et `_` traités comme des caractères ordinaires), `sort=-startsAt`.
+  - **Négociation de contenu** : JSON par défaut, `Accept: application/xml` → XML, sinon `406` problem+json. `Vary: Accept` et un ETag par format.
+  - **v2** : `/v2/events` expose `name` et `price { amount, currency }` sur les mêmes données que la v1. Un événement créé ou modifié dans une version est lisible dans l'autre.
+  - **Dépréciation de la v1** : `Deprecation`, `Sunset: Wed, 30 Jun 2027 00:00:00 GMT`, `Link: </v2/events>; rel="successor-version"`.
+  - **Bonus** : mesure offset/curseur sur 50 000 événements (`npm run bench`), projection `fields=name,startsAt` en v2, journal des appels à la v1 avec l'identifiant du client.
+- [📜 `openapi-v1.0.yaml`](openapi-v1.0.yaml) (figé) et [`openapi.yaml`](openapi.yaml) (v2.0.0) ; [📄 `docs/oasdiff.txt`](docs/oasdiff.txt) : le rapport `oasdiff breaking` commenté.
+- [🧪 `docs/scenarios.http`](docs/scenarios.http) : requêtes 25 à 44 pour la S5.
+- [📝 `docs/notes_s5.md`](docs/notes_s5.md) : offset ou curseur (avec la mesure), compatible ou cassant, quand éteindre la v1.
+
 ---
 
 ## 🚀 Guide d'Exécution & Vérification
@@ -104,8 +121,10 @@ Dans un second terminal, depuis la racine du dépôt :
 ```bash
 node verif/verif_s03.mjs          # attendu : 17 réussi(s), 0 échec(s)
 node verif/verif_s04.mjs          # attendu : 11 réussi(s), 0 échec(s)
+node verif/run-all.mjs s03 s04 s05   # S3 à S5 d'un coup (ou cd api && npm run verif:all) : attendu 40/40
 cd api && npm run concurrence     # bonus S3 : 10 commandes simultanées pour 3 places
 npm run idempotence               # bonus S4 : 5 requêtes simultanées avec la même Idempotency-Key (n'a pas besoin de l'API démarrée)
+npm run bench                     # bonus S5 : page lointaine en offset et en curseur sur 50 000 événements (base en mémoire)
 ```
 Après une modification de `api/src/db/schema.sql`, supprimer `api/orbitale.db` (et `orbitale.db-wal`, `orbitale.db-shm` s'ils existent) pour repartir d'une base neuve.
 
