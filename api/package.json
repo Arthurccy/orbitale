@@ -15,7 +15,8 @@
     "verif:docs": "node scripts/docs.mjs",
     "verif:all": "node ../verif/run-all.mjs s03 s04 s05",
     "concurrence": "node scripts/concurrence.mjs",
-    "idempotence": "node scripts/idempotence.mjs"
+    "idempotence": "node scripts/idempotence.mjs",
+    "bench": "node scripts/bench.mjs"
   },
   "dependencies": {
     "express": "^5.2.1",
