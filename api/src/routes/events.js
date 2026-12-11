@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { validateBody, validateQuery } from '../middleware/validate.js';
 import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
-import { etagOf, noneMatchHits, expectedVersion } from '../etag.js';
+import { etagOf, etagOfPage, noneMatchHits, expectedVersion } from '../etag.js';
 import { preconditionRequired } from '../errors.js';
 
 // Réponse avec l'ETag de l'événement, pour que le client puisse revalider ou modifier sous condition.
@@ -14,7 +14,12 @@ export function eventsRouter(events) {
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
     const rows = await events.list(req.validQuery);
-    res.json({ data: rows.map(toEvent) });
+    const body = { data: rows.map(toEvent) };
+    // Cache conditionnel sur la page renvoyée (bonus S4).
+    const etag = etagOfPage(body);
+    res.set('ETag', etag);
+    if (noneMatchHits(req.get('If-None-Match'), etag)) return res.status(304).end();
+    res.json(body);
   });
 
   r.get('/:id', async (req, res) => {
